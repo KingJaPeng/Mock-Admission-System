@@ -1,82 +1,61 @@
 /**
- * 数据层：数据集结构、localStorage 持久化、导入导出、校验与快照哈希。
- * 与 schema.sql 中的 7 张核心表字段一一对应。
+ * 数据层：后端 REST API 客户端、数据类型索引、本地预校验与快照哈希。
+ * 服务端 MySQL 是唯一数据源；本文件只保留一份内存缓存用于同步渲染。
  */
 (function (global) {
   'use strict';
 
-  var STORAGE_KEY = 'gz-admission-sim/dataset/v1';
-  var RUNS_KEY = 'gz-admission-sim/runs/v1';
-  var MAX_HISTORY = 12;
+  var cache = null;
+  var BATCH_MAX_PREF = { 1: 1, 2: 3, 3: 6, 4: 6 };
+  var CATEGORY_BY_BATCH = { 1: 'self_admission', 2: 'quota_allocation', 3: 'unified', 4: 'unified' };
 
-  var memory = null;
-
-  function hasStorage() {
-    try {
-      return typeof localStorage !== 'undefined' && localStorage !== null;
-    } catch (e) {
-      return false;
+  function request(method, url, body) {
+    var options = { method: method, headers: {} };
+    if (body !== undefined) {
+      options.headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(body);
     }
+    return fetch(url, options).then(function (res) {
+      return res.text().then(function (text) {
+        var data = null;
+        if (text) {
+          try { data = JSON.parse(text); } catch (e) { data = text; }
+        }
+        if (!res.ok) {
+          var message = data && data.message ? data.message : ('HTTP ' + res.status);
+          throw new Error(message);
+        }
+        return data;
+      });
+    });
   }
 
-  function newDataset(year) {
-    return {
-      meta: {
-        year: year || 2026,
-        seed: null,
-        source: 'empty',
-        createdAt: new Date().toISOString(),
-        version: ''
-      },
-      juniors: [],
-      seniors: [],
-      students: [],
-      plans: [],
-      qualifications: [],
-      preferences: []
-    };
+  function getDataset() {
+    return request('GET', '/api/dataset').then(function (ds) {
+      cache = ds;
+      return ds;
+    });
   }
 
-  function load() {
-    if (memory) return memory;
-    if (!hasStorage()) return null;
-    try {
-      var raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return null;
-      memory = JSON.parse(raw);
-      return memory;
-    } catch (e) {
-      return null;
-    }
+  function saveDataset(dataset) {
+    return request('PUT', '/api/dataset', dataset).then(function (saved) {
+      cache = saved;
+      return saved;
+    });
   }
 
-  function save(dataset) {
-    memory = dataset;
-    if (!dataset) return;
-    dataset.meta = dataset.meta || {};
-    dataset.meta.version = dataVersion(dataset);
-    dataset.meta.savedAt = new Date().toISOString();
-    if (hasStorage()) {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(dataset));
-      } catch (e) {
-        // 配额超限时保持内存态，不阻断使用
-        if (typeof console !== 'undefined') console.warn('数据保存失败', e);
-      }
-    }
+  function getRuns() { return request('GET', '/api/runs'); }
+  function run(params, maxBatch) { return request('POST', '/api/runs', { params: params, maxBatch: maxBatch }); }
+  function preview(dataset, params, maxBatch) {
+    return request('POST', '/api/runs/preview', { dataset: dataset, params: params, maxBatch: maxBatch });
   }
+  function getTests() { return request('GET', '/api/tests'); }
+  function getFixture() { return request('GET', '/api/tests/fixture'); }
+  function getHealth() { return request('GET', '/api/health'); }
+  function validateRemote(dataset) { return request('POST', '/api/dataset/validate', dataset || cache); }
 
-  function clear() {
-    memory = null;
-    if (hasStorage()) {
-      try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* ignore */ }
-    }
-  }
-
-  function set(dataset) {
-    save(dataset);
-    return dataset;
-  }
+  function load() { return cache; }
+  function setCache(dataset) { cache = dataset; return dataset; }
 
   /** FNV-1a 32 位哈希，用于数据版本标识 */
   function hash(str) {
@@ -98,6 +77,7 @@
   /** 数据快照版本：只覆盖参与投档的核心表，字段顺序稳定 */
   function dataVersion(dataset) {
     if (!dataset) return '';
+    if (dataset.meta && dataset.meta.version) return dataset.meta.version;
     var core = {
       year: dataset.meta ? dataset.meta.year : null,
       juniors: (dataset.juniors || []).map(function (j) { return [j.id, j.name]; }).sort(),
@@ -133,16 +113,7 @@
     return map;
   }
 
-  function studentIndex(dataset) {
-    var map = {};
-    (dataset.students || []).forEach(function (s) { map[s.id] = s; });
-    return map;
-  }
-
-  var BATCH_MAX_PREF = { 1: 1, 2: 3, 3: 6, 4: 6 };
-  var CATEGORY_BY_BATCH = { 1: 'self_admission', 2: 'quota_allocation', 3: 'unified', 4: 'unified' };
-
-  /** 结构校验：任何一条错误都会阻止投档运行 */
+  /** 结构校验：与后端 ValidationService 规则一致，用于即时提示；服务端仍会再次校验。 */
   function validate(dataset) {
     var errors = [];
     var warnings = [];
@@ -161,7 +132,6 @@
 
     var schools = schoolIndex(dataset);
 
-    // 学校
     var seenSchool = {};
     juniors.concat(seniors).forEach(function (s) {
       if (!s.id) errors.push('存在缺少编号的学校');
@@ -176,7 +146,6 @@
       }
     });
 
-    // 考生
     var seenStudent = {};
     var seenTie = {};
     students.forEach(function (s) {
@@ -199,7 +168,6 @@
       }
     });
 
-    // 招生计划
     var seenPlan = {};
     var planKey = {};
     plans.forEach(function (p) {
@@ -215,6 +183,7 @@
       else if (p.category !== expected) errors.push('计划 ' + p.id + ' 类别与批次不匹配（批次 ' + p.batch + ' 应为 ' + expected + '）');
 
       if (!(Number(p.initialQuota) >= 0)) errors.push('计划 ' + p.id + ' 初始名额非法：' + p.initialQuota);
+      if (p.controlLine === null || p.controlLine === undefined) errors.push('计划 ' + p.id + ' 缺少控制线');
 
       if (p.category === 'quota_allocation') {
         if (!p.quotaJuniorId) errors.push('名额分配计划 ' + p.id + ' 缺少生源初中');
@@ -230,7 +199,6 @@
       planKey[key] = true;
     });
 
-    // 自主招生资格
     var seenRank = {};
     var seenQual = {};
     quals.forEach(function (q) {
@@ -252,12 +220,12 @@
       }
     });
 
-    // 志愿
     var prefSlot = {};
     var prefPlan = {};
+    var pIndex = planIndex(dataset);
     prefs.forEach(function (p) {
       if (!seenStudent[p.studentId]) errors.push('志愿引用不存在考生：' + p.studentId);
-      var plan = planIndex(dataset)[p.planId];
+      var plan = pIndex[p.planId];
       if (!plan) {
         errors.push('志愿引用不存在计划：' + p.planId);
         return;
@@ -276,7 +244,6 @@
       prefPlan[sameKey] = true;
     });
 
-    // 提醒：计划控制线低于全市控制线需在运行前修正
     if (dataset.meta && dataset.meta.year) {
       var years = {};
       plans.forEach(function (p) { years[p.year] = true; });
@@ -284,32 +251,6 @@
     }
 
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
-  }
-
-  function readRuns() {
-    if (!hasStorage()) return [];
-    try {
-      var raw = localStorage.getItem(RUNS_KEY);
-      return raw ? JSON.parse(raw) : [];
-    } catch (e) {
-      return [];
-    }
-  }
-
-  function addRun(record) {
-    var runs = readRuns();
-    runs.unshift(record);
-    if (runs.length > MAX_HISTORY) runs = runs.slice(0, MAX_HISTORY);
-    if (hasStorage()) {
-      try { localStorage.setItem(RUNS_KEY, JSON.stringify(runs)); } catch (e) { /* ignore */ }
-    }
-    return runs;
-  }
-
-  function clearRuns() {
-    if (hasStorage()) {
-      try { localStorage.removeItem(RUNS_KEY); } catch (e) { /* ignore */ }
-    }
   }
 
   function exportJson(dataset) {
@@ -326,28 +267,23 @@
     return data;
   }
 
-  var DB = {
-    STORAGE_KEY: STORAGE_KEY,
-    BATCH_MAX_PREF: BATCH_MAX_PREF,
-    CATEGORY_BY_BATCH: CATEGORY_BY_BATCH,
-    newDataset: newDataset,
+  global.DB = {
     load: load,
-    save: save,
-    set: set,
-    clear: clear,
-    hash: hash,
-    dataVersion: dataVersion,
+    setCache: setCache,
+    save: saveDataset,
+    getDataset: getDataset,
+    getRuns: getRuns,
+    run: run,
+    preview: preview,
+    getTests: getTests,
+    getFixture: getFixture,
+    getHealth: getHealth,
+    validateRemote: validateRemote,
     validate: validate,
+    dataVersion: dataVersion,
     schoolIndex: schoolIndex,
     planIndex: planIndex,
-    studentIndex: studentIndex,
-    readRuns: readRuns,
-    addRun: addRun,
-    clearRuns: clearRuns,
     exportJson: exportJson,
     importJson: importJson
   };
-
-  global.DB = DB;
-  if (typeof module !== 'undefined' && module.exports) module.exports = DB;
 })(typeof window !== 'undefined' ? window : globalThis);

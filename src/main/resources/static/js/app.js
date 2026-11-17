@@ -73,9 +73,24 @@
     App.dataset = dataset;
     App.result = null;
     App.batchProgress = 0;
-    DB.set(dataset);
+    DB.setCache(dataset);
     refreshDatasetViews();
-    if (message) toast(message, 'ok');
+    if (!DB.validate(dataset).ok) {
+      // 本地校验未通过时仍允许保存，服务端会给出完整错误并拒绝
+    }
+    DB.save(dataset).then(function (saved) {
+      App.dataset = saved;
+      DB.setCache(saved);
+      refreshDatasetViews();
+      if (message) toast(message, 'ok');
+    }).catch(function (e) {
+      toast('保存失败：' + e.message, 'err');
+      DB.getDataset().then(function (ds) {
+        App.dataset = ds;
+        DB.setCache(ds);
+        refreshDatasetViews();
+      }).catch(function () { /* 保持当前内存态 */ });
+    });
   }
 
   function refreshDatasetViews() {
@@ -136,6 +151,12 @@
     return index[id] ? index[id].name : id;
   }
 
+  function opButtons(sub, kind, index) {
+    return '<td class="ops"><button class="btn btn-sm" data-edit-sub="' + sub + '" data-edit-kind="' + (kind || '') +
+      '" data-edit-index="' + index + '">编辑</button> <button class="btn btn-sm" data-del-sub="' + sub +
+      '" data-del-kind="' + (kind || '') + '" data-del-index="' + index + '">删除</button></td>';
+  }
+
   function renderDataTable() {
     var ds = currentDataset();
     var wrap = $('dataTable');
@@ -148,63 +169,284 @@
     var sub = App.sub;
 
     if (sub === 'school') {
-      (ds.juniors || []).forEach(function (j) {
-        rows += '<tr><td>' + esc(j.id) + '</td><td>' + esc(j.name) + '</td><td>初中</td><td>—</td><td>—</td><td>—</td><td class="num">—</td></tr>';
+      (ds.juniors || []).slice(0, limit).forEach(function (j, i) {
+        rows += '<tr><td>' + esc(j.id) + '</td><td>' + esc(j.name) + '</td><td>初中</td><td>—</td><td>—</td><td>—</td><td class="num">—</td>' + opButtons('school', 'junior', i) + '</tr>';
       });
-      (ds.seniors || []).forEach(function (s) {
+      (ds.seniors || []).slice(0, limit).forEach(function (s, i) {
         rows += '<tr><td>' + esc(s.id) + '</td><td>' + esc(s.name) + '</td><td>' +
           (s.batch === 3 ? '示范高中' : '非示范高中') + '</td><td>第' + s.batch + '批</td><td>' +
           (s.hasSelfAdmission ? '是' : '否') + '</td><td>' + (s.hasQuotaAllocation ? '是' : '否') + '</td><td class="num">' +
-          numberOr(s.totalPlan, 0) + '</td></tr>';
+          numberOr(s.totalPlan, 0) + '</td>' + opButtons('school', 'senior', i) + '</tr>';
       });
-      wrap.innerHTML = '<table><thead><tr><th>编号</th><th>名称</th><th>类型</th><th>统招批次</th><th>自招</th><th>名额分配</th><th class="num">总计划</th></tr></thead><tbody>' + rows + '</tbody></table>';
+      wrap.innerHTML = '<table><thead><tr><th>编号</th><th>名称</th><th>类型</th><th>统招批次</th><th>自招</th><th>名额分配</th><th class="num">总计划</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>';
       return;
     }
 
     if (sub === 'student') {
       var p = params();
       var list = (ds.students || []).slice(0, limit);
-      list.forEach(function (s) {
-        var tier = Engine.tierOf(s.score, p);
+      list.forEach(function (s, i) {
+        var tier = Rules.tierOf(s.score, p);
         rows += '<tr><td>' + esc(s.id) + '</td><td>' + esc(s.name) + '</td><td>' + esc(schoolName(ds, s.juniorId)) +
           '</td><td class="num">' + s.score + '</td><td class="num">' + s.tieNo + '</td><td>' +
-          (tier ? '第' + tier + '梯度' : '低于 L') + '</td></tr>';
+          (tier ? '第' + tier + '梯度' : '低于 L') + '</td>' + opButtons('student', '', i) + '</tr>';
       });
-      wrap.innerHTML = '<table><thead><tr><th>编号</th><th>姓名</th><th>所属初中</th><th class="num">总分</th><th class="num">同分序号</th><th>梯度</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      wrap.innerHTML = '<table><thead><tr><th>编号</th><th>姓名</th><th>所属初中</th><th class="num">总分</th><th class="num">同分序号</th><th>梯度</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>' +
         (ds.students.length > limit ? '<p class="hint">仅显示前 ' + limit + ' 条，共 ' + ds.students.length + ' 条。</p>' : '');
       return;
     }
 
     if (sub === 'plan') {
-      (ds.plans || []).slice(0, limit).forEach(function (pl) {
+      (ds.plans || []).slice(0, limit).forEach(function (pl, i) {
         var category = pl.category === 'self_admission' ? '自主招生' : (pl.category === 'quota_allocation' ? '名额分配' : '统招');
         rows += '<tr><td>' + esc(pl.id) + '</td><td>' + esc(schoolName(ds, pl.schoolId)) + '</td><td class="num">' + pl.batch +
           '</td><td>' + category + '</td><td class="num">' + pl.initialQuota + '</td><td class="num">' + pl.controlLine +
-          '</td><td>' + (pl.quotaJuniorId ? esc(schoolName(ds, pl.quotaJuniorId)) : '—') + '</td></tr>';
+          '</td><td>' + (pl.quotaJuniorId ? esc(schoolName(ds, pl.quotaJuniorId)) : '—') + '</td>' + opButtons('plan', '', i) + '</tr>';
       });
-      wrap.innerHTML = '<table><thead><tr><th>计划编号</th><th>高中</th><th class="num">批次</th><th>类别</th><th class="num">初始名额</th><th class="num">控制线</th><th>生源初中</th></tr></thead><tbody>' + rows + '</tbody></table>';
+      wrap.innerHTML = '<table><thead><tr><th>计划编号</th><th>高中</th><th class="num">批次</th><th>类别</th><th class="num">初始名额</th><th class="num">控制线</th><th>生源初中</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>';
       return;
     }
 
     if (sub === 'qual') {
-      (ds.qualifications || []).slice(0, limit).forEach(function (q) {
+      (ds.qualifications || []).slice(0, limit).forEach(function (q, i) {
         rows += '<tr><td>' + esc(q.studentId) + '</td><td>' + esc(schoolName(ds, q.schoolId)) + '</td><td>' +
           (q.qualified ? '<span class="badge ok">具备</span>' : '<span class="badge err">不具备</span>') +
-          '</td><td class="num">' + numberOr(q.rank, '—') + '</td></tr>';
+          '</td><td class="num">' + numberOr(q.rank, '—') + '</td>' + opButtons('qual', '', i) + '</tr>';
       });
-      wrap.innerHTML = '<table><thead><tr><th>考生</th><th>高中</th><th>资格状态</th><th class="num">考核排名</th></tr></thead><tbody>' + rows + '</tbody></table>';
+      wrap.innerHTML = '<table><thead><tr><th>考生</th><th>高中</th><th>资格状态</th><th class="num">考核排名</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>';
       return;
     }
 
     if (sub === 'pref') {
       var planIndex = DB.planIndex(ds);
-      (ds.preferences || []).slice(0, limit).forEach(function (pr) {
+      (ds.preferences || []).slice(0, limit).forEach(function (pr, i) {
         var plan = planIndex[pr.planId];
         rows += '<tr><td>' + esc(pr.studentId) + '</td><td class="num">' + pr.batch + '</td><td class="num">' + pr.order +
-          '</td><td>' + esc(pr.planId) + '</td><td>' + esc(plan ? schoolName(ds, plan.schoolId) : '—') + '</td></tr>';
+          '</td><td>' + esc(pr.planId) + '</td><td>' + esc(plan ? schoolName(ds, plan.schoolId) : '—') + '</td>' + opButtons('pref', '', i) + '</tr>';
       });
-      wrap.innerHTML = '<table><thead><tr><th>考生</th><th class="num">批次</th><th class="num">志愿序号</th><th>目标计划</th><th>目标高中</th></tr></thead><tbody>' + rows + '</tbody></table>';
+      wrap.innerHTML = '<table><thead><tr><th>考生</th><th class="num">批次</th><th class="num">志愿序号</th><th>目标计划</th><th>目标高中</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>';
     }
+  }
+
+  // ---------------- 单条录入 / 修改 / 删除 ----------------
+  var editState = null;
+
+  function arrayKey(sub) {
+    return { student: 'students', plan: 'plans', qual: 'qualifications', pref: 'preferences' }[sub];
+  }
+
+  function arrayOf(sub, kind) {
+    var ds = currentDataset() || {};
+    if (sub === 'school') {
+      return kind === 'junior' ? (ds.juniors || []) : (ds.seniors || []);
+    }
+    return ds[arrayKey(sub)] || [];
+  }
+
+  function defaultRecord(sub, kind) {
+    if (sub === 'school') {
+      return kind === 'junior'
+        ? { id: '', name: '', kind: 'junior' }
+        : { id: '', name: '', kind: 'senior', type: 'demonstration', batch: 3, hasSelfAdmission: false, hasQuotaAllocation: false, totalPlan: 0 };
+    }
+    if (sub === 'student') return { id: '', name: '', juniorId: '', score: 600, tieNo: 1 };
+    if (sub === 'plan') return { id: '', year: 2026, schoolId: '', batch: 3, category: 'unified', initialQuota: 1, controlLine: 600, quotaJuniorId: null };
+    if (sub === 'qual') return { id: '', year: 2026, studentId: '', schoolId: '', qualified: true, rank: 1 };
+    return { id: '', year: 2026, studentId: '', batch: 3, order: 1, planId: '' };
+  }
+
+  function currentEditRecord() {
+    if (!editState) return null;
+    if (editState.isNew) return defaultRecord(editState.sub, editState.kind);
+    return arrayOf(editState.sub, editState.kind)[editState.index] || null;
+  }
+
+  function optionsHtml(list, selected, valueKey, labelKey) {
+    return list.map(function (item) {
+      var value = item[valueKey];
+      var label = item[labelKey] || value;
+      return '<option value="' + esc(value) + '"' + (String(value) === String(selected) ? ' selected' : '') + '>' +
+        esc(value + ' ' + label) + '</option>';
+    }).join('');
+  }
+
+  function renderEditFields() {
+    var box = $('editFields');
+    if (!box) return;
+    var ds = currentDataset() || {};
+    var rec = currentEditRecord();
+    if (!rec) {
+      $('editTitle').textContent = '单条录入与修改';
+      box.innerHTML = '<span class="hint">点击上方表格的"编辑"载入记录，或点击"新增"创建一条。</span>';
+      return;
+    }
+    var sub = editState.sub;
+    var kind = editState.kind;
+    $('editTitle').textContent = (editState.isNew ? '新增' : '编辑') + '：' + ({
+      school: '学校', student: '考生', plan: '招生计划', qual: '自招资格', pref: '志愿'
+    }[sub]) + (sub === 'school' ? (kind === 'junior' ? '（初中）' : '（高中）') : '');
+    var html = '';
+
+    if (sub === 'school') {
+      html += '<label>编号 <input id="ef_id" type="text" value="' + esc(rec.id) + '"' + (editState.isNew ? '' : ' readonly') + '></label>';
+      html += '<label>名称 <input id="ef_name" type="text" value="' + esc(rec.name) + '"></label>';
+      if (kind === 'senior') {
+        html += '<label>高中类型 <select id="ef_type">' +
+          '<option value="demonstration"' + (rec.type !== 'non_demonstration' ? ' selected' : '') + '>示范性</option>' +
+          '<option value="non_demonstration"' + (rec.type === 'non_demonstration' ? ' selected' : '') + '>非示范性</option></select></label>';
+        html += '<label>统招批次 <select id="ef_batch">' +
+          '<option value="3"' + (rec.batch !== 4 ? ' selected' : '') + '>第三批</option>' +
+          '<option value="4"' + (rec.batch === 4 ? ' selected' : '') + '>第四批</option></select></label>';
+        html += '<label class="check"><input id="ef_self" type="checkbox"' + (rec.hasSelfAdmission ? ' checked' : '') + '> 设自主招生</label>';
+        html += '<label class="check"><input id="ef_quota" type="checkbox"' + (rec.hasQuotaAllocation ? ' checked' : '') + '> 设名额分配</label>';
+        html += '<label>总计划 <input id="ef_total" type="number" min="0" value="' + numberOr(rec.totalPlan, 0) + '"></label>';
+      }
+    } else if (sub === 'student') {
+      html += '<label>编号 <input id="ef_id" type="text" value="' + esc(rec.id) + '"' + (editState.isNew ? '' : ' readonly') + '></label>';
+      html += '<label>姓名 <input id="ef_name" type="text" value="' + esc(rec.name) + '"></label>';
+      html += '<label>所属初中 <select id="ef_junior"><option value="">请选择</option>' + optionsHtml(ds.juniors || [], rec.juniorId, 'id', 'name') + '</select></label>';
+      html += '<label>总分 <input id="ef_score" type="number" min="0" max="900" value="' + rec.score + '"></label>';
+      html += '<label>同分序号 <input id="ef_tie" type="number" min="1" value="' + rec.tieNo + '"></label>';
+    } else if (sub === 'plan') {
+      html += '<label>计划编号 <input id="ef_id" type="text" value="' + esc(rec.id) + '"' + (editState.isNew ? '' : ' readonly') + '></label>';
+      html += '<label>年度 <input id="ef_year" type="number" value="' + rec.year + '"></label>';
+      html += '<label>高中 <select id="ef_school"><option value="">请选择</option>' + optionsHtml(ds.seniors || [], rec.schoolId, 'id', 'name') + '</select></label>';
+      html += '<label>批次 <select id="ef_batch">' + [1, 2, 3, 4].map(function (b) {
+        return '<option value="' + b + '"' + (rec.batch === b ? ' selected' : '') + '>第' + b + '批</option>';
+      }).join('') + '</select></label>';
+      html += '<label>类别 <select id="ef_category">' +
+        '<option value="self_admission"' + (rec.category === 'self_admission' ? ' selected' : '') + '>自主招生</option>' +
+        '<option value="quota_allocation"' + (rec.category === 'quota_allocation' ? ' selected' : '') + '>名额分配</option>' +
+        '<option value="unified"' + (rec.category === 'unified' ? ' selected' : '') + '>统招</option></select></label>';
+      html += '<label>初始名额 <input id="ef_quota" type="number" min="0" value="' + rec.initialQuota + '"></label>';
+      html += '<label>控制线 <input id="ef_line" type="number" min="0" value="' + rec.controlLine + '"></label>';
+      html += '<label>生源初中 <select id="ef_quota_junior"><option value="">（仅名额分配）</option>' + optionsHtml(ds.juniors || [], rec.quotaJuniorId || '', 'id', 'name') + '</select></label>';
+    } else if (sub === 'qual') {
+      html += '<label>资格编号 <input id="ef_id" type="text" value="' + esc(rec.id) + '"' + (editState.isNew ? '' : ' readonly') + '></label>';
+      html += '<label>年度 <input id="ef_year" type="number" value="' + rec.year + '"></label>';
+      html += '<label>考生 <select id="ef_student"><option value="">请选择</option>' + optionsHtml(ds.students || [], rec.studentId, 'id', 'name') + '</select></label>';
+      html += '<label>高中 <select id="ef_school"><option value="">请选择</option>' + optionsHtml(ds.seniors || [], rec.schoolId, 'id', 'name') + '</select></label>';
+      html += '<label class="check"><input id="ef_qualified" type="checkbox"' + (rec.qualified ? ' checked' : '') + '> 具备资格</label>';
+      html += '<label>考核排名 <input id="ef_rank" type="number" min="1" value="' + numberOr(rec.rank, 1) + '"></label>';
+    } else {
+      html += '<label>志愿编号 <input id="ef_id" type="text" value="' + esc(rec.id) + '"' + (editState.isNew ? '' : ' readonly') + '></label>';
+      html += '<label>年度 <input id="ef_year" type="number" value="' + rec.year + '"></label>';
+      html += '<label>考生 <select id="ef_student"><option value="">请选择</option>' + optionsHtml(ds.students || [], rec.studentId, 'id', 'name') + '</select></label>';
+      html += '<label>批次 <select id="ef_batch">' + [1, 2, 3, 4].map(function (b) {
+        return '<option value="' + b + '"' + (rec.batch === b ? ' selected' : '') + '>第' + b + '批</option>';
+      }).join('') + '</select></label>';
+      html += '<label>志愿序号 <input id="ef_order" type="number" min="1" max="6" value="' + rec.order + '"></label>';
+      html += '<label>目标计划 <select id="ef_plan"><option value="">请选择</option>' + optionsHtml(ds.plans || [], rec.planId, 'id', 'id') + '</select></label>';
+    }
+    box.innerHTML = html;
+  }
+
+  function readEditFields() {
+    var sub = editState.sub;
+    var kind = editState.kind;
+    var rec = currentEditRecord();
+    var out = {};
+    function val(id) { var el = $(id); return el ? el.value : ''; }
+    function num(id, fallback) { var n = Number(val(id)); return isFinite(n) ? n : fallback; }
+    function bool(id) { var el = $(id); return !!(el && el.checked); }
+
+    if (sub === 'school') {
+      out.id = val('ef_id').trim();
+      out.name = val('ef_name').trim();
+      out.kind = kind;
+      if (kind === 'senior') {
+        out.type = val('ef_type');
+        out.batch = num('ef_batch', 3);
+        out.hasSelfAdmission = bool('ef_self');
+        out.hasQuotaAllocation = bool('ef_quota');
+        out.totalPlan = num('ef_total', 0);
+        if (out.batch === 4) {
+          out.hasSelfAdmission = false;
+          out.hasQuotaAllocation = false;
+        }
+      }
+    } else if (sub === 'student') {
+      out.id = val('ef_id').trim();
+      out.name = val('ef_name').trim();
+      out.juniorId = val('ef_junior');
+      out.score = num('ef_score', 0);
+      out.tieNo = num('ef_tie', 1);
+    } else if (sub === 'plan') {
+      out.id = val('ef_id').trim();
+      out.year = num('ef_year', 2026);
+      out.schoolId = val('ef_school');
+      out.batch = num('ef_batch', 3);
+      out.category = val('ef_category');
+      out.initialQuota = num('ef_quota', 0);
+      out.controlLine = num('ef_line', 600);
+      out.quotaJuniorId = val('ef_quota_junior') || null;
+    } else if (sub === 'qual') {
+      out.id = val('ef_id').trim();
+      out.year = num('ef_year', 2026);
+      out.studentId = val('ef_student');
+      out.schoolId = val('ef_school');
+      out.qualified = bool('ef_qualified');
+      out.rank = num('ef_rank', 1);
+    } else {
+      out.id = val('ef_id').trim();
+      out.year = num('ef_year', 2026);
+      out.studentId = val('ef_student');
+      out.batch = num('ef_batch', 3);
+      out.order = num('ef_order', 1);
+      out.planId = val('ef_plan');
+    }
+    if (!out.id) {
+      out.id = { school: 'S', student: 'S', plan: 'P', qual: 'Q', pref: 'PF' }[sub] + Date.now();
+    }
+    return out;
+  }
+
+  function saveRecord() {
+    if (!editState) { toast('请先新增或选择一条记录', 'err'); return; }
+    var ds = currentDataset();
+    var rec = readEditFields();
+    var list = arrayOf(editState.sub, editState.kind);
+    var backup = list.slice();
+    if (editState.isNew) {
+      list.push(rec);
+    } else {
+      list[editState.index] = rec;
+    }
+    var report = DB.validate(ds);
+    renderValidation(report);
+    if (!report.ok) {
+      list.length = 0;
+      Array.prototype.push.apply(list, backup);
+      toast('校验未通过：' + report.errors[0], 'err');
+      return;
+    }
+    applyDataset(ds, '记录已保存并写入 MySQL');
+    editState = null;
+    renderEditFields();
+  }
+
+  function deleteRecord() {
+    if (!editState || editState.isNew) { toast('请先在表格中选择一条记录', 'err'); return; }
+    var list = arrayOf(editState.sub, editState.kind);
+    var rec = list[editState.index];
+    if (!rec) return;
+    if (!confirm('确定删除 ' + (rec.id || rec.name || '该记录') + ' 吗？')) return;
+    list.splice(editState.index, 1);
+    var ds = currentDataset();
+    var report = DB.validate(ds);
+    renderValidation(report);
+    if (!report.ok) {
+      toast('删除后数据校验未通过，已取消：' + report.errors[0], 'err');
+      DB.getDataset().then(function (fresh) {
+        App.dataset = fresh;
+        DB.setCache(fresh);
+        refreshDatasetViews();
+      });
+      return;
+    }
+    applyDataset(ds, '记录已删除');
+    editState = null;
+    renderEditFields();
   }
 
   function generateData() {
@@ -270,7 +512,7 @@
       box.innerHTML = '<span class="badge err">参数非法：需满足 G₁ ≥ L 且 Δ > 0</span>';
       return;
     }
-    box.innerHTML = Engine.tierLines(p).map(function (t) {
+    box.innerHTML = Rules.tierLines(p).map(function (t) {
       return '<span class="tier-chip"><b>第' + t.tier + '梯度</b> ' + esc(t.label.replace(/^第\d+梯度\s*/, '')) + '</span>';
     }).join('');
   }
@@ -295,34 +537,28 @@
       return null;
     }
 
-    var result = Engine.run(ds, p, { maxBatch: maxBatch });
-    App.result = result;
-    App.batchProgress = maxBatch;
-    App.sessionResults.unshift(result);
-    if (App.sessionResults.length > 20) App.sessionResults.pop();
-    App.statsRunId = result.runId;
+    $('runStatus').className = 'empty-hint';
+    $('runStatus').textContent = '正在调用服务端投档引擎…';
+    return DB.run(p, maxBatch).then(function (result) {
+      App.result = result;
+      App.batchProgress = maxBatch;
+      App.sessionResults.unshift(result);
+      if (App.sessionResults.length > 20) App.sessionResults.pop();
+      App.statsRunId = result.runId;
 
-    renderRunPanel();
-    renderStats();
-
-    if (maxBatch >= 4) {
-      DB.addRun({
-        runId: result.runId,
-        createdAt: result.createdAt,
-        year: result.year,
-        params: result.params,
-        dataVersion: result.dataVersion,
-        status: 'finished',
-        admitted: result.stats.admittedCount,
-        studentCount: result.stats.studentCount,
-        completionRate: result.stats.completionRate,
-        violations: result.violations.length
-      });
+      renderRunPanel();
+      renderStats();
       renderHistory();
-    }
-    if (result.violations.length) toast('投档完成，但存在 ' + result.violations.length + ' 项硬约束违规', 'err');
-    else toast('投档完成：录取 ' + result.stats.admittedCount + ' 人，违规 0', 'ok');
-    return result;
+
+      if (result.violations.length) toast('投档完成，但存在 ' + result.violations.length + ' 项硬约束违规', 'err');
+      else toast('投档完成：录取 ' + result.stats.admittedCount + ' 人，违规 0', 'ok');
+      return result;
+    }).catch(function (e) {
+      $('runStatus').className = 'empty-hint';
+      $('runStatus').textContent = '投档未执行：' + e.message;
+      toast('投档失败：' + e.message, 'err');
+      return null;
+    });
   }
 
   function renderRunPanel() {
@@ -443,6 +679,27 @@
       });
       matched = juniors;
       html = '<table><thead><tr><th>初中</th><th class="num">考生数</th><th class="num">录取</th><th class="num">未录取</th><th class="num">录取率</th></tr></thead><tbody>' + (jrows || '<tr><td colspan="5">没有匹配的初中</td></tr>') + '</tbody></table>';
+    } else if (mode === 'batch') {
+      var batches = r.stats.batchStats.filter(function (b) {
+        return !key || String(b.batch) === key || ('第' + b.batch + '批').indexOf(key) >= 0;
+      });
+      var summaryRows = batches.map(function (b) {
+        return '<tr><td>第 ' + b.batch + ' 批</td><td class="num">' + b.planCount + '</td><td class="num">' + b.effective +
+          '</td><td class="num">' + b.admitted + '</td><td class="num">' + b.remaining + '</td><td class="num">' + pct(b.completionRate) + '</td></tr>';
+      }).join('');
+      html = '<h4 style="margin:0 0 8px;font-size:13px">批次汇总</h4>' +
+        '<table><thead><tr><th>批次</th><th class="num">计划数</th><th class="num">有效名额</th><th class="num">录取</th><th class="num">余额</th><th class="num">完成率</th></tr></thead><tbody>' +
+        (summaryRows || '<tr><td colspan="6">没有匹配的批次</td></tr>') + '</tbody></table>';
+      batches.forEach(function (b) {
+        var list = r.admissions.filter(function (a) { return a.batch === b.batch; });
+        html += '<h4 style="margin:16px 0 8px;font-size:13px">第 ' + b.batch + ' 批录取名单（按投档顺序，共 ' + list.length + ' 人）</h4>' +
+          '<table><thead><tr><th class="num">投档顺序</th><th>考生</th><th>姓名</th><th>计划</th><th>高中</th><th class="num">总分</th><th class="num">志愿序号</th></tr></thead><tbody>' +
+          (list.slice(0, 200).map(function (a) {
+            return '<tr><td class="num">' + a.order + '</td><td>' + esc(a.studentId) + '</td><td>' + esc(a.studentName) +
+              '</td><td>' + esc(a.planId) + '</td><td>' + esc(a.schoolName) + '</td><td class="num">' + a.score +
+              '</td><td class="num">' + a.prefOrder + '</td></tr>';
+          }).join('') || '<tr><td colspan="7">该批次无录取记录</td></tr>') + '</tbody></table>';
+      });
     } else {
       var plans = r.planStats.filter(function (ps) {
         return !key || ps.planId.indexOf(key) >= 0 || (ps.schoolName || '').indexOf(key) >= 0;
@@ -620,8 +877,8 @@
     return ds;
   }
 
-  function renderCase(box, ds, params, studentId) {
-    var r = Engine.run(ds, params, { maxBatch: 4 });
+  function renderCase(result, studentId) {
+    var r = result;
     var o = r.studentOutcome[studentId];
     var rows = o.trail.map(function (t) {
       return '<tr><td class="num">' + t.batch + '</td><td class="num">' + t.order + '</td><td>' + esc(t.schoolName) +
@@ -641,83 +898,111 @@
 
   function runCaseOne() {
     var p = { year: 2026, L: 600, G1: 720, delta: 40 };
-    var before = renderCase(null, caseOne(false), p, 'H');
-    var after = renderCase(null, caseOne(true), p, 'H');
     var box = $('caseOneResult');
-    box.innerHTML = '<div class="compare-grid">' +
-      '<div class="compare-col"><h4>调整前：H 第 1 志愿 B 校、第 2 志愿 A 校</h4>' + before.html + '</div>' +
-      '<div class="compare-col"><h4>调整后：H 第 1 志愿直接填 A 校</h4>' + after.html + '</div></div>' +
-      '<div class="notice" style="margin-top:12px">结论：' + (before.outcome.admitted ? '调整前已录取，案例不成立' :
-        (after.outcome.admitted ? '仅调整高分考生 H 的志愿顺序，H 由未录取变为被 A 校录取；L 因名额被 H 占用而落选。说明同梯度下志愿序号直接决定先后。' : '调整后仍未录取，需检查数据')) +
-      '</div>';
+    box.innerHTML = '<div class="empty-hint">正在调用服务端投档引擎构造案例…</div>';
+    Promise.all([DB.preview(caseOne(false), p, 4), DB.preview(caseOne(true), p, 4)]).then(function (results) {
+      var before = renderCase(results[0], 'H');
+      var after = renderCase(results[1], 'H');
+      box.innerHTML = '<div class="compare-grid">' +
+        '<div class="compare-col"><h4>调整前：H 第 1 志愿 B 校、第 2 志愿 A 校</h4>' + before.html + '</div>' +
+        '<div class="compare-col"><h4>调整后：H 第 1 志愿直接填 A 校</h4>' + after.html + '</div></div>' +
+        '<div class="notice" style="margin-top:12px">结论：' + (before.outcome.admitted ? '调整前已录取，案例不成立' :
+          (after.outcome.admitted ? '仅调整高分考生 H 的志愿顺序，H 由未录取变为被 A 校录取；L 因名额被 H 占用而落选。说明同梯度下志愿序号直接决定先后。' : '调整后仍未录取，需检查数据')) +
+        '</div>';
+    }).catch(function (e) {
+      box.innerHTML = '<div class="empty-hint">案例运行失败：' + esc(e.message) + '</div>';
+      toast('案例运行失败：' + e.message, 'err');
+    });
   }
 
   function runCaseTwo() {
     var p = { year: 2026, L: 600, G1: 700, delta: 40 };
-    var before = renderCase(null, caseTwo(false), p, 'HG');
-    var after = renderCase(null, caseTwo(true), p, 'HG');
     var box = $('caseTwoResult');
-    box.innerHTML = '<div class="compare-grid">' +
-      '<div class="compare-col"><h4>调整前：G 第一批自招未获资格，第三批报 X 校</h4>' + before.html + '</div>' +
-      '<div class="compare-col"><h4>调整后：G 第三批改报有余额的 Z 校</h4>' + after.html + '</div></div>' +
-      '<div class="notice" style="margin-top:12px">结论：' + (before.outcome.admitted ? '调整前已录取，案例不成立' :
-        (after.outcome.admitted ? '全部批次结束后仍未录取的高分考生 G，仅把第三批志愿改到有余额的 Z 校即被录取，未录取原因是热门校计划已满。' : '调整后仍未录取，需检查数据')) +
-      '</div>';
+    box.innerHTML = '<div class="empty-hint">正在调用服务端投档引擎构造案例…</div>';
+    Promise.all([DB.preview(caseTwo(false), p, 4), DB.preview(caseTwo(true), p, 4)]).then(function (results) {
+      var before = renderCase(results[0], 'HG');
+      var after = renderCase(results[1], 'HG');
+      box.innerHTML = '<div class="compare-grid">' +
+        '<div class="compare-col"><h4>调整前：G 第一批自招未获资格，第三批报 X 校</h4>' + before.html + '</div>' +
+        '<div class="compare-col"><h4>调整后：G 第三批改报有余额的 Z 校</h4>' + after.html + '</div></div>' +
+        '<div class="notice" style="margin-top:12px">结论：' + (before.outcome.admitted ? '调整前已录取，案例不成立' :
+          (after.outcome.admitted ? '全部批次结束后仍未录取的高分考生 G，仅把第三批志愿改到有余额的 Z 校即被录取，未录取原因是热门校计划已满。' : '调整后仍未录取，需检查数据')) +
+        '</div>';
+    }).catch(function (e) {
+      box.innerHTML = '<div class="empty-hint">案例运行失败：' + esc(e.message) + '</div>';
+      toast('案例运行失败：' + e.message, 'err');
+    });
   }
 
   // ---------------- 预测试 ----------------
   function renderTests() {
-    var results = Test.runAll();
-    var pass = results.filter(function (r) { return r.pass; }).length;
-    $('testSummary').innerHTML = '<div class="stat-cards">' +
-      '<div class="stat-card"><div class="k">通过</div><div class="v">' + pass + '/' + results.length + '</div><div class="s">人工预期对照</div></div>' +
-      '<div class="stat-card"><div class="k">失败</div><div class="v">' + (results.length - pass) + '</div><div class="s">应为 0</div></div>' +
-      '</div>';
-    $('testResults').innerHTML = '<table><thead><tr><th>编号</th><th>场景</th><th>结果</th><th>人工预期对照</th></tr></thead><tbody>' +
-      results.map(function (r) {
-        return '<tr><td>' + r.code + '</td><td>' + esc(r.name) + '</td><td>' +
-          (r.pass ? '<span class="badge ok">通过</span>' : '<span class="badge err">失败</span>') + '</td><td>' + esc(r.detail) + '</td></tr>';
-      }).join('') + '</tbody></table>';
-    toast('预测试完成：' + pass + '/' + results.length + ' 通过', pass === results.length ? 'ok' : 'err');
+    $('testSummary').innerHTML = '<div class="empty-hint">正在运行服务端预测试（13 个场景）…</div>';
+    DB.getTests().then(function (data) {
+      var results = data.results || [];
+      var pass = data.passed;
+      $('testSummary').innerHTML = '<div class="stat-cards">' +
+        '<div class="stat-card"><div class="k">通过</div><div class="v">' + pass + '/' + data.total + '</div><div class="s">人工预期对照</div></div>' +
+        '<div class="stat-card"><div class="k">失败</div><div class="v">' + (data.total - pass) + '</div><div class="s">应为 0</div></div>' +
+        '</div>';
+      $('testResults').innerHTML = '<table><thead><tr><th>编号</th><th>场景</th><th>结果</th><th>人工预期对照</th></tr></thead><tbody>' +
+        results.map(function (r) {
+          return '<tr><td>' + r.code + '</td><td>' + esc(r.name) + '</td><td>' +
+            (r.pass ? '<span class="badge ok">通过</span>' : '<span class="badge err">失败</span>') + '</td><td>' + esc(r.detail) + '</td></tr>';
+        }).join('') + '</tbody></table>';
+      toast('预测试完成：' + pass + '/' + data.total + ' 通过', pass === data.total ? 'ok' : 'err');
+    }).catch(function (e) {
+      $('testSummary').innerHTML = '<div class="empty-hint">预测试执行失败：' + esc(e.message) + '</div>';
+      toast('预测试执行失败：' + e.message, 'err');
+    });
   }
 
   function renderFixture() {
-    var ds = Test.fixture();
-    var planRows = ds.plans.map(function (pl) {
-      return '<tr><td>' + pl.id + '</td><td>' + pl.schoolId + '</td><td class="num">' + pl.batch + '</td><td>' + pl.category +
-        '</td><td class="num">' + pl.initialQuota + '</td><td>' + (pl.quotaJuniorId || '—') + '</td></tr>';
-    }).join('');
-    var studentRows = ds.students.map(function (s) {
-      return '<tr><td>' + s.id + '</td><td>' + esc(s.name) + '</td><td>' + s.juniorId + '</td><td class="num">' + s.score + '</td></tr>';
-    }).join('');
-    var expectRows = Test.fixtureExpectations().map(function (e) {
-      return '<tr><td>' + esc(e.item) + '</td><td>' + esc(e.expected) + '</td></tr>';
-    }).join('');
-    $('fixtureView').innerHTML =
-      '<p class="hint">参数：L=600，G₁=700，Δ=40；2 所初中、4 所高中、16 名考生。</p>' +
-      '<h4 style="margin:12px 0 6px;font-size:13px">招生计划</h4>' +
-      '<table><thead><tr><th>计划</th><th>高中</th><th class="num">批次</th><th>类别</th><th class="num">名额</th><th>生源初中</th></tr></thead><tbody>' + planRows + '</tbody></table>' +
-      '<h4 style="margin:16px 0 6px;font-size:13px">考生</h4>' +
-      '<table><thead><tr><th>编号</th><th>姓名</th><th>初中</th><th class="num">总分</th></tr></thead><tbody>' + studentRows + '</tbody></table>' +
-      '<h4 style="margin:16px 0 6px;font-size:13px">人工推演预期</h4>' +
-      '<table><thead><tr><th>检查项</th><th>人工预期</th></tr></thead><tbody>' + expectRows + '</tbody></table>';
+    var box = $('fixtureView');
+    box.innerHTML = '<div class="empty-hint">正在读取服务端小数据集…</div>';
+    DB.getFixture().then(function (bundle) {
+      var ds = bundle.dataset;
+      var planRows = ds.plans.map(function (pl) {
+        return '<tr><td>' + pl.id + '</td><td>' + pl.schoolId + '</td><td class="num">' + pl.batch + '</td><td>' + pl.category +
+          '</td><td class="num">' + pl.initialQuota + '</td><td>' + (pl.quotaJuniorId || '—') + '</td></tr>';
+      }).join('');
+      var studentRows = ds.students.map(function (s) {
+        return '<tr><td>' + s.id + '</td><td>' + esc(s.name) + '</td><td>' + s.juniorId + '</td><td class="num">' + s.score + '</td></tr>';
+      }).join('');
+      var expectRows = bundle.expectations.map(function (e) {
+        return '<tr><td>' + esc(e.item) + '</td><td>' + esc(e.expected) + '</td></tr>';
+      }).join('');
+      box.innerHTML =
+        '<p class="hint">参数：L=' + bundle.params.L + '，G₁=' + bundle.params.G1 + '，Δ=' + bundle.params.delta + '；2 所初中、4 所高中、16 名考生。</p>' +
+        '<h4 style="margin:12px 0 6px;font-size:13px">招生计划</h4>' +
+        '<table><thead><tr><th>计划</th><th>高中</th><th class="num">批次</th><th>类别</th><th class="num">名额</th><th>生源初中</th></tr></thead><tbody>' + planRows + '</tbody></table>' +
+        '<h4 style="margin:16px 0 6px;font-size:13px">考生</h4>' +
+        '<table><thead><tr><th>编号</th><th>姓名</th><th>初中</th><th class="num">总分</th></tr></thead><tbody>' + studentRows + '</tbody></table>' +
+        '<h4 style="margin:16px 0 6px;font-size:13px">人工推演预期</h4>' +
+        '<table><thead><tr><th>检查项</th><th>人工预期</th></tr></thead><tbody>' + expectRows + '</tbody></table>';
+    }).catch(function (e) {
+      box.innerHTML = '<div class="empty-hint">读取失败：' + esc(e.message) + '</div>';
+    });
   }
 
   // ---------------- 历史 ----------------
   function renderHistory() {
-    var runs = DB.readRuns();
     var box = $('historyTable');
-    if (!runs.length) {
-      box.innerHTML = '<div class="empty-hint">暂无运行记录。完整运行一次投档后会在此显示。</div>';
-      return;
-    }
-    box.innerHTML = '<table><thead><tr><th>运行编号</th><th>时间</th><th class="num">年度</th><th>参数</th><th>数据版本</th><th class="num">录取/考生</th><th class="num">完成率</th><th>违规</th></tr></thead><tbody>' +
-      runs.map(function (r) {
-        return '<tr><td>' + esc(r.runId) + '</td><td>' + esc(new Date(r.createdAt).toLocaleString()) + '</td><td class="num">' + r.year +
-          '</td><td>L=' + r.params.L + '，G₁=' + r.params.G1 + '，Δ=' + r.params.delta + '</td><td>' + esc(r.dataVersion) +
-          '</td><td class="num">' + r.admitted + ' / ' + r.studentCount + '</td><td class="num">' + pct(r.completionRate) +
-          '</td><td>' + (r.violations ? '<span class="badge err">' + r.violations + '</span>' : '<span class="badge ok">0</span>') + '</td></tr>';
-      }).join('') + '</tbody></table>';
+    DB.getRuns().then(function (runs) {
+      if (!runs.length) {
+        box.innerHTML = '<div class="empty-hint">暂无运行记录。完整运行一次投档后会在此显示。</div>';
+        return;
+      }
+      box.innerHTML = '<table><thead><tr><th>运行编号</th><th>时间</th><th class="num">年度</th><th>参数</th><th>数据版本</th><th class="num">批次</th><th class="num">录取/考生</th><th class="num">完成率</th><th>违规</th></tr></thead><tbody>' +
+        runs.map(function (r) {
+          return '<tr><td>' + esc(r.runId) + '</td><td>' + esc(new Date(r.createdAt).toLocaleString()) + '</td><td class="num">' + r.year +
+            '</td><td>L=' + r.params.L + '，G₁=' + r.params.G1 + '，Δ=' + r.params.delta + '</td><td>' + esc(r.dataVersion) +
+            '</td><td class="num">' + (r.maxBatch >= 4 ? '完整' : '1–' + r.maxBatch) +
+            '</td><td class="num">' + r.admitted + ' / ' + r.studentCount + '</td><td class="num">' + pct(r.completionRate) +
+            '</td><td>' + (r.violations ? '<span class="badge err">' + r.violations + '</span>' : '<span class="badge ok">0</span>') + '</td></tr>';
+        }).join('') + '</tbody></table>';
+    }).catch(function (e) {
+      box.innerHTML = '<div class="empty-hint">运行历史读取失败：' + esc(e.message) + '</div>';
+    });
   }
 
   // ---------------- 规则说明 ----------------
@@ -770,12 +1055,16 @@
     $('drawerMask').addEventListener('click', closeDrawer);
 
     $('btnLoadSmall').addEventListener('click', function () {
-      applyDataset(Test.fixture(), '已载入预测试小数据集（L=600，G₁=700，Δ=40）');
-      $('paramL').value = 600;
-      $('paramG1').value = 700;
-      $('paramDelta').value = 40;
-      renderTierPreview();
-      switchTab('test');
+      DB.getFixture().then(function (bundle) {
+        applyDataset(bundle.dataset, '已载入预测试小数据集（L=600，G₁=700，Δ=40）');
+        $('paramL').value = bundle.params.L;
+        $('paramG1').value = bundle.params.G1;
+        $('paramDelta').value = bundle.params.delta;
+        renderTierPreview();
+        switchTab('test');
+      }).catch(function (e) {
+        toast('载入小数据集失败：' + e.message, 'err');
+      });
     });
     $('btnRunTestsHome').addEventListener('click', function () {
       switchTab('test');
@@ -823,9 +1112,28 @@
         for (var m = 0; m < subs.length; m++) subs[m].classList.remove('active');
         this.classList.add('active');
         App.sub = this.getAttribute('data-sub');
+        editState = null;
         renderDataTable();
+        renderEditFields();
       });
     }
+
+    $('dataTable').addEventListener('click', function (e) {
+      var btn = e.target.closest ? e.target.closest('button') : null;
+      if (!btn) return;
+      var sub = btn.getAttribute('data-edit-sub') || btn.getAttribute('data-del-sub');
+      var kind = btn.getAttribute('data-edit-kind') || btn.getAttribute('data-del-kind') || '';
+      var index = Number(btn.getAttribute('data-edit-index') || btn.getAttribute('data-del-index'));
+      editState = { sub: sub, kind: kind, index: index, isNew: false };
+      renderEditFields();
+      if (btn.getAttribute('data-del-sub')) deleteRecord();
+    });
+    $('btnNewRecord').addEventListener('click', function () {
+      editState = { sub: App.sub, kind: App.sub === 'school' ? 'senior' : '', index: -1, isNew: true };
+      renderEditFields();
+    });
+    $('btnSaveRecord').addEventListener('click', saveRecord);
+    $('btnDeleteRecord').addEventListener('click', deleteRecord);
 
     ['paramYear', 'paramL', 'paramG1', 'paramDelta'].forEach(function (id) {
       $(id).addEventListener('input', renderTierPreview);
@@ -894,16 +1202,20 @@
   function init() {
     bindEvents();
     renderAbout();
-    var ds = DB.load();
-    if (ds) {
-      App.dataset = ds;
-      refreshDatasetViews();
-      renderTierPreview();
-    } else {
-      refreshDatasetViews();
-    }
     renderTierPreview();
-    renderHistory();
+    renderEditFields();
+    DB.getDataset().then(function (ds) {
+      App.dataset = ds;
+      DB.setCache(ds);
+      refreshDatasetViews();
+      renderHistory();
+    }).catch(function (e) {
+      App.dataset = null;
+      refreshDatasetViews();
+      $('dataStatus').textContent = '后端未连接';
+      $('dataStatus').classList.add('warn');
+      toast('无法连接后端：' + e.message, 'err');
+    });
   }
 
   if (document.readyState === 'loading') {

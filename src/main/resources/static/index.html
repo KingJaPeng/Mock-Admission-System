@@ -131,6 +131,19 @@
         <div class="table-wrap" id="dataTable"><div class="empty-hint">暂无数据</div></div>
         <div id="validationResult"></div>
       </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h3 id="editTitle">单条录入与修改</h3>
+          <div class="btn-row">
+            <button class="btn btn-sm" id="btnNewRecord">新增</button>
+            <button class="btn btn-sm btn-primary" id="btnSaveRecord">保存到数据库</button>
+            <button class="btn btn-sm" id="btnDeleteRecord">删除当前记录</button>
+          </div>
+        </div>
+        <p class="hint" id="editHint">在上方表格点击"编辑"载入记录；保存与删除会立即写入 MySQL，并重新执行服务端校验。</p>
+        <div class="form-row" id="editFields"></div>
+      </div>
     </section>
 
     <!-- ============ 投档执行 ============ -->
@@ -182,6 +195,7 @@
               <option value="student">按考生</option>
               <option value="school">按高中</option>
               <option value="junior">按初中</option>
+              <option value="batch">按批次</option>
               <option value="plan">按招生计划</option>
             </select>
           </label>
@@ -299,9 +313,8 @@
 <div class="toast" id="toast" hidden></div>
 
 <script src="js/db.js"></script>
+<script src="js/rules.js"></script>
 <script src="js/generator.js"></script>
-<script src="js/engine.js"></script>
-<script src="js/test.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

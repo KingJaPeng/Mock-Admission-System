@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>简化广州中考公办高中录取模拟系统</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">录</span>
+    <div>
+      <div class="brand-title">简化广州中考公办高中录取模拟系统</div>
+      <div class="brand-sub">软件系统开发实践 · 教学模拟 · 以任务书简化规则为唯一验收依据</div>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <span id="dataStatus" class="status-pill">未加载数据</span>
+    <button class="btn btn-ghost" id="btnHelp">规则速查</button>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="sidebar">
+    <div class="nav-group">
+      <div class="nav-label">工作台</div>
+      <button class="nav-item active" data-tab="home"><span class="ni">◈</span>概览与快速开始</button>
+      <button class="nav-item" data-tab="data"><span class="ni">▤</span>基础数据管理</button>
+      <button class="nav-item" data-tab="run"><span class="ni">▶</span>投档执行</button>
+    </div>
+    <div class="nav-group">
+      <div class="nav-label">结果与验证</div>
+      <button class="nav-item" data-tab="query"><span class="ni">⌕</span>结果查询</button>
+      <button class="nav-item" data-tab="stats"><span class="ni">▦</span>统计输出</button>
+      <button class="nav-item" data-tab="case"><span class="ni">⚑</span>滑档案例对照</button>
+      <button class="nav-item" data-tab="test"><span class="ni">✓</span>预测试与验收</button>
+    </div>
+    <div class="nav-group">
+      <div class="nav-label">系统</div>
+      <button class="nav-item" data-tab="history"><span class="ni">◷</span>运行历史与快照</button>
+      <button class="nav-item" data-tab="about"><span class="ni">ⓘ</span>规则与说明</button>
+    </div>
+  </nav>
+
+  <main class="main">
+
+    <!-- ============ 概览 ============ -->
+    <section class="tab-panel active" id="panel-home">
+      <div class="page-head">
+        <h1>概览与快速开始</h1>
+        <p class="lead">按任务书要求，本系统先有人工预期、再执行投档。建议从"预测试与验收"载入小数据集开始，确认规则正确后再生成大规模数据演示。</p>
+      </div>
+      <div class="card-grid">
+        <div class="card">
+          <div class="card-icon">1</div>
+          <h3>载入小数据集</h3>
+          <p>2 所初中、3–4 所高中、12–20 名考生，含人工预期与逐轮推演。</p>
+          <button class="btn btn-primary" id="btnLoadSmall">载入预测试数据集</button>
+        </div>
+        <div class="card">
+          <div class="card-icon">2</div>
+          <h3>验证规则</h3>
+          <p>运行 13 个必测场景与 5 条系统约束，确认引擎输出与人工预期一致。</p>
+          <button class="btn" id="btnRunTestsHome">运行预测试</button>
+        </div>
+        <div class="card">
+          <div class="card-icon">3</div>
+          <h3>生成演示数据</h3>
+          <p>可复现随机种子，生成初中/高中/考生/志愿/资格的完整数据。</p>
+          <button class="btn" id="btnGoGen">去生成数据</button>
+        </div>
+        <div class="card">
+          <div class="card-icon">4</div>
+          <h3>执行投档</h3>
+          <p>设置控制线 L、第一梯度线 G₁、间隔 Δ，按批或完整运行。</p>
+          <button class="btn" id="btnGoRun">去投档执行</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>当前数据快照</h3>
+        <div id="homeSnapshot" class="empty-hint">尚未载入数据。点击上方"载入预测试数据集"，或前往"基础数据管理"生成。</div>
+      </div>
+      <div class="notice">
+        <strong>核心提醒：</strong>投档顺序是 <b>批次 → 梯度 → 志愿序号 → 总分 → 同分序号</b>，不是按考生逐个扫描全部志愿；名额分配的余额只能结转一次到本校指定统招计划。
+      </div>
+    </section>
+
+    <!-- ============ 数据管理 ============ -->
+    <section class="tab-panel" id="panel-data">
+      <div class="page-head">
+        <h1>基础数据管理</h1>
+        <p class="lead">学校、考生、招生计划、自招资格、志愿的录入、修改、导入与校验。虚构数据由随机种子驱动，可重复生成。</p>
+      </div>
+
+      <div class="panel">
+        <h3>虚构数据生成器</h3>
+        <div class="form-row">
+          <label>随机种子 <input type="number" id="genSeed" value="20261117"></label>
+          <label>初中数 <input type="number" id="genJunior" value="6" min="1" max="500"></label>
+          <label>高中数 <input type="number" id="genSenior" value="8" min="1" max="150"></label>
+          <label>考生数 <input type="number" id="genStudents" value="120" min="1" max="5000"></label>
+          <label>每校计划 <input type="number" id="genPlanEach" value="20" min="1" max="200"></label>
+          <button class="btn btn-primary" id="btnGenerate">生成并载入</button>
+        </div>
+        <div class="form-row">
+          <label class="check"><input type="checkbox" id="genSelfAdmission" checked> 部分高中设第一批自招</label>
+          <label class="check"><input type="checkbox" id="genQuota" checked> 设第二批名额分配</label>
+          <span class="hint">种子相同则生成结果完全一致，便于复现与验收。</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h3>数据浏览与校验</h3>
+          <div class="btn-row">
+            <button class="btn btn-sm" id="btnValidateData">运行数据校验</button>
+            <button class="btn btn-sm" id="btnExportData">导出 JSON</button>
+            <button class="btn btn-sm" id="btnImportData">导入 JSON</button>
+            <input type="file" id="fileImport" accept="application/json,.json" hidden>
+          </div>
+        </div>
+        <div class="tabs-sub" id="dataSubTabs">
+          <button class="sub active" data-sub="school">学校 <span id="cntSchool" class="cnt">0</span></button>
+          <button class="sub" data-sub="student">考生 <span id="cntStudent" class="cnt">0</span></button>
+          <button class="sub" data-sub="plan">招生计划 <span id="cntPlan" class="cnt">0</span></button>
+          <button class="sub" data-sub="qual">自招资格 <span id="cntQual" class="cnt">0</span></button>
+          <button class="sub" data-sub="pref">志愿 <span id="cntPref" class="cnt">0</span></button>
+        </div>
+        <div class="table-wrap" id="dataTable"><div class="empty-hint">暂无数据</div></div>
+        <div id="validationResult"></div>
+      </div>
+    </section>
+
+    <!-- ============ 投档执行 ============ -->
+    <section class="tab-panel" id="panel-run">
+      <div class="page-head">
+        <h1>投档执行</h1>
+        <p class="lead">运行前校验 → 设置规则参数 → 按批执行或完整运行。每次运行保存规则与数据快照，已完成运行的输入不可静默修改。</p>
+      </div>
+      <div class="panel">
+        <h3>规则参数</h3>
+        <div class="form-row">
+          <label>年度 <input type="number" id="paramYear" value="2026"></label>
+          <label>最低控制线 L <input type="number" id="paramL" value="492"></label>
+          <label>第一梯度线 G₁ <input type="number" id="paramG1" value="712"></label>
+          <label>梯度间隔 Δ <input type="number" id="paramDelta" value="40"></label>
+          <button class="btn btn-ghost" id="btnPresetLandmark">填入广州2026参考值</button>
+        </div>
+        <div id="tierPreview" class="tier-preview"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <h3>执行投档</h3>
+          <div class="btn-row">
+            <button class="btn" id="btnValidateRun">运行前校验</button>
+            <button class="btn" id="btnRunBatch">按批执行（下一步）</button>
+            <button class="btn btn-primary" id="btnRunAll">完整运行</button>
+            <button class="btn btn-ghost" id="btnResetRun">重置本次运行</button>
+          </div>
+        </div>
+        <div id="runStatus" class="empty-hint">请先载入数据并校验。</div>
+        <div id="runProgress"></div>
+      </div>
+      <div class="panel">
+        <h3>本轮结转流水</h3>
+        <div id="transferTable" class="table-wrap"><div class="empty-hint">暂无结转记录</div></div>
+      </div>
+    </section>
+
+    <!-- ============ 结果查询 ============ -->
+    <section class="tab-panel" id="panel-query">
+      <div class="page-head">
+        <h1>结果查询</h1>
+        <p class="lead">按考生查看录取去向与每个志愿的处理情况；按高中、初中、批次、招生计划查看名单与余额。落选原因可解释。</p>
+      </div>
+      <div class="panel">
+        <div class="form-row">
+          <label>查询方式
+            <select id="queryMode">
+              <option value="student">按考生</option>
+              <option value="school">按高中</option>
+              <option value="junior">按初中</option>
+              <option value="plan">按招生计划</option>
+            </select>
+          </label>
+          <label>关键字 <input type="text" id="queryKey" placeholder="编号 / 姓名，留空列出全部"></label>
+          <button class="btn btn-primary" id="btnQuery">查询</button>
+        </div>
+        <div id="queryResult" class="table-wrap"><div class="empty-hint">请先运行投档，再查询。</div></div>
+      </div>
+    </section>
+
+    <!-- ============ 统计输出 ============ -->
+    <section class="tab-panel" id="panel-stats">
+      <div class="page-head">
+        <h1>统计输出</h1>
+        <p class="lead">招生计划数、录取人数、完成率、未录取人数、分数分布，以及各计划最低录取分和末位考生信息。</p>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <h3>运行汇总</h3>
+          <div class="btn-row">
+            <select id="statsRunSelect"></select>
+            <button class="btn btn-sm" id="btnExportStats">导出统计 CSV</button>
+            <button class="btn btn-sm" id="btnExportAdmissions">导出录取明细 CSV</button>
+          </div>
+        </div>
+        <div id="statsCards" class="stat-cards"></div>
+      </div>
+      <div class="panel">
+        <h3>分数段分布</h3>
+        <div id="scoreDistribution" class="chart-area"></div>
+      </div>
+      <div class="panel">
+        <h3>分计划统计（最低录取分 / 末位考生分列）</h3>
+        <div id="planStats" class="table-wrap"><div class="empty-hint">请先运行投档</div></div>
+        <div class="notice small">最低录取分 = 该计划已录取考生总分最小值；末位考生 = 按实际录取顺序最后录取的人。二者分别计算，无人录取显示"无"。</div>
+      </div>
+    </section>
+
+    <!-- ============ 滑档案例 ============ -->
+    <section class="tab-panel" id="panel-case">
+      <div class="page-head">
+        <h1>高分滑档案例构造与对照分析</h1>
+        <p class="lead">任务书必做项。构造两个因志愿填报不合理导致高分滑档的实例，保持成绩/计划/其他考生志愿不变，仅调整该考生志愿后重新完整投档，对比结果。</p>
+      </div>
+      <div class="panel">
+        <h3>案例一：某批次未录取（同梯度低分靠前志愿挤掉高分靠后志愿）</h3>
+        <p class="hint">高梯度考生 H 把 A 校放在第 2 志愿，同梯度低分考生 L 把 A 校放在第 1 志愿，A 校计划 1 人。L 先被 A 录取，H 该批其他志愿已满 → H 批次未录取。</p>
+        <button class="btn btn-primary" id="btnCaseOne">构造并运行案例一</button>
+        <div id="caseOneResult" class="case-result"></div>
+      </div>
+      <div class="panel">
+        <h3>案例二：全部批次结束后仍未录取</h3>
+        <p class="hint">高分考生只在第一批填一所自招校但未获资格，其余批次志愿全部填报计划极少的同一批热门校且志愿序号靠后，最终四批结束后仍未录取。</p>
+        <button class="btn btn-primary" id="btnCaseTwo">构造并运行案例二</button>
+        <div id="caseTwoResult" class="case-result"></div>
+      </div>
+    </section>
+
+    <!-- ============ 预测试与验收 ============ -->
+    <section class="tab-panel" id="panel-test">
+      <div class="page-head">
+        <h1>小数据集预测试与验收</h1>
+        <p class="lead">必须先设计小数据集和人工预期，再实现投档模块。以下 13 个必测场景与 5 条系统约束的预期均为人工推演，非系统输出反推。</p>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <h3>内置预测试</h3>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="btnRunAllTests">运行全部测试</button>
+            <button class="btn btn-sm" id="btnShowFixture">查看小数据集与人工预期</button>
+          </div>
+        </div>
+        <div id="testSummary"></div>
+        <div id="testResults" class="table-wrap"></div>
+      </div>
+      <div class="panel">
+        <h3>小数据集与人工预期明细</h3>
+        <div id="fixtureView" class="table-wrap"><div class="empty-hint">点击"查看小数据集与人工预期"展开</div></div>
+      </div>
+    </section>
+
+    <!-- ============ 运行历史 ============ -->
+    <section class="tab-panel" id="panel-history">
+      <div class="page-head">
+        <h1>运行历史与快照</h1>
+        <p class="lead">每次运行保存规则参数与数据版本标识，已完成运行的输入快照不可静默修改。</p>
+      </div>
+      <div class="panel">
+        <div id="historyTable" class="table-wrap"><div class="empty-hint">暂无运行记录</div></div>
+      </div>
+    </section>
+
+    <!-- ============ 关于 ============ -->
+    <section class="tab-panel" id="panel-about">
+      <div class="page-head">
+        <h1>规则与说明</h1>
+        <p class="lead">本系统只实现任务书规定的简化规则。官方资料仅用于理解业务背景，不作为验收依据。</p>
+      </div>
+      <div class="panel prose" id="aboutContent"></div>
+    </section>
+
+  </main>
+</div>
+
+<!-- 规则速查抽屉 -->
+<div class="drawer-mask" id="drawerMask" hidden></div>
+<aside class="drawer" id="ruleDrawer" hidden>
+  <div class="drawer-head">
+    <h3>规则速查</h3>
+    <button class="btn btn-ghost btn-sm" id="btnCloseDrawer">关闭</button>
+  </div>
+  <div class="drawer-body" id="ruleDrawerBody"></div>
+</aside>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="js/db.js"></script>
+<script src="js/generator.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/test.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

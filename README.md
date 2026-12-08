@@ -41,7 +41,7 @@ admission-sim/
 克隆仓库后，进入项目根目录：
 
 ```powershell
-git clone git@github.com:KingJaPeng/-.git admission-sim
+git clone git@github.com:KingJaPeng/Mock-Admission-System.git admission-sim
 cd admission-sim
 ```
 

@@ -19,6 +19,9 @@
 
 * { box-sizing: border-box; }
 
+/* hidden 属性必须优先于组件自身的 display 规则 */
+[hidden] { display: none !important; }
+
 html, body { height: 100%; }
 
 body {

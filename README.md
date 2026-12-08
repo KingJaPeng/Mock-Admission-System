@@ -126,6 +126,7 @@ mvn test
 | POST | `/api/runs` | 运行投档并保存快照与结果 |
 | POST | `/api/runs/preview` | 对传入数据集试算，不写运行历史（案例对照用） |
 | GET | `/api/runs` | 运行历史摘要 |
+| GET | `/api/runs/{runId}` | 指定运行的录取名单、投档日志与结转流水 |
 | GET | `/api/tests` | 13 个预测试场景结果 |
 | GET | `/api/tests/fixture` | 小数据集与人工预期 |
 | GET | `/api/health` | 服务与数据库健康检查 |

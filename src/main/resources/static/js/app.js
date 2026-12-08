@@ -992,16 +992,73 @@
         box.innerHTML = '<div class="empty-hint">暂无运行记录。完整运行一次投档后会在此显示。</div>';
         return;
       }
-      box.innerHTML = '<table><thead><tr><th>运行编号</th><th>时间</th><th class="num">年度</th><th>参数</th><th>数据版本</th><th class="num">批次</th><th class="num">录取/考生</th><th class="num">完成率</th><th>违规</th></tr></thead><tbody>' +
+      box.innerHTML = '<table><thead><tr><th>运行编号</th><th>时间</th><th class="num">年度</th><th>参数</th><th>数据版本</th><th class="num">批次</th><th class="num">录取/考生</th><th class="num">完成率</th><th>违规</th><th>操作</th></tr></thead><tbody>' +
         runs.map(function (r) {
           return '<tr><td>' + esc(r.runId) + '</td><td>' + esc(new Date(r.createdAt).toLocaleString()) + '</td><td class="num">' + r.year +
             '</td><td>L=' + r.params.L + '，G₁=' + r.params.G1 + '，Δ=' + r.params.delta + '</td><td>' + esc(r.dataVersion) +
             '</td><td class="num">' + (r.maxBatch >= 4 ? '完整' : '1–' + r.maxBatch) +
             '</td><td class="num">' + r.admitted + ' / ' + r.studentCount + '</td><td class="num">' + pct(r.completionRate) +
-            '</td><td>' + (r.violations ? '<span class="badge err">' + r.violations + '</span>' : '<span class="badge ok">0</span>') + '</td></tr>';
+            '</td><td>' + (r.violations ? '<span class="badge err">' + r.violations + '</span>' : '<span class="badge ok">0</span>') +
+            '</td><td><button class="btn ghost" data-view-run="' + esc(r.runId) + '">详情</button></td></tr>';
         }).join('') + '</tbody></table>';
     }).catch(function (e) {
       box.innerHTML = '<div class="empty-hint">运行历史读取失败：' + esc(e.message) + '</div>';
+    });
+  }
+
+  function showRunDetail(runId) {
+    var panel = $('runDetailPanel');
+    var box = $('runDetail');
+    panel.hidden = false;
+    box.innerHTML = '<div class="empty-hint">正在加载运行 ' + esc(runId) + ' …</div>';
+    DB.getRun(runId).then(function (r) {
+      function catLabel(c) {
+        return c === 'self_admission' ? '自主招生' : (c === 'quota_allocation' ? '名额分配' : (c === 'unified' ? '统招' : (c || '—')));
+      }
+      var admissions = r.admissions || [];
+      var logs = r.logs || [];
+      var transfers = r.transfers || [];
+      var shownLogs = logs.slice(0, 400);
+
+      var admissionRows = admissions.map(function (a) {
+        return '<tr><td class="num">' + a.order + '</td><td>' + esc(a.studentName) + '（' + esc(a.studentId) + '）</td>' +
+          '<td class="num">' + a.score + '</td><td class="num">' + a.tieNo + '</td><td class="num">' + a.batch + '</td>' +
+          '<td class="num">' + a.prefOrder + '</td><td>' + esc(a.schoolName) + '</td><td>' + esc(a.planId) + '</td>' +
+          '<td>' + catLabel(a.category) + '</td></tr>';
+      }).join('');
+
+      var transferRows = transfers.map(function (t) {
+        return '<tr><td class="num">' + t.batch + '</td><td>' + esc(t.fromPlanId) + '</td><td>' + esc(t.fromSchoolName || t.fromSchoolId || '—') +
+          '</td><td>' + esc(t.toPlanId) + '</td><td>' + esc(t.toSchoolName || t.toSchoolId || '—') + '</td><td class="num">' + t.amount + '</td></tr>';
+      }).join('');
+
+      var logRows = shownLogs.map(function (l) {
+        return '<tr><td class="num">' + l.order + '</td><td>' + esc(l.studentId || '—') + '</td><td class="num">' + (l.batch == null ? '—' : l.batch) +
+          '</td><td class="num">' + (l.prefOrder == null ? '—' : l.prefOrder) + '</td><td>' + esc(l.planId || '—') +
+          (l.schoolName ? '（' + esc(l.schoolName) + '）' : '') + '</td><td>' +
+          (l.type === 'admit' ? '<span class="badge ok">录取</span>' : '<span class="badge err">跳过</span>') +
+          '</td><td>' + esc(l.reason) + '</td><td class="num">' + l.quotaBefore + ' → ' + l.quotaAfter + '</td></tr>';
+      }).join('');
+
+      box.innerHTML = '<div class="page-head" style="margin-bottom:10px"><div><h1>运行 ' + esc(r.runId) + '</h1>' +
+        '<p class="lead">' + esc(new Date(r.createdAt).toLocaleString()) + ' · L=' + r.params.L + '，G₁=' + r.params.G1 +
+        '，Δ=' + r.params.delta + ' · 数据版本 ' + esc(r.dataVersion) + ' · 录取 ' + r.admittedCount + ' / ' + r.studentCount +
+        ' · 违规 ' + r.violations + '</p></div><button class="btn ghost" id="btnCloseRunDetail">收起</button></div>' +
+        '<h4 style="margin:6px 0 8px;font-size:13px">录取名单（' + admissions.length + '）</h4>' +
+        '<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th class="num">顺序</th><th>考生</th><th class="num">分数</th><th class="num">同分</th><th class="num">批次</th><th class="num">志愿</th><th>学校</th><th>计划</th><th>类别</th></tr></thead><tbody>' +
+        (admissionRows || '<tr><td colspan="9">本次运行没有录取记录</td></tr>') + '</tbody></table></div>' +
+        '<h4 style="margin:14px 0 8px;font-size:13px">名额结转（' + transfers.length + '）</h4>' +
+        '<div class="table-wrap" style="max-height:220px;overflow:auto"><table><thead><tr><th class="num">批次</th><th>来源计划</th><th>来源学校</th><th>转入计划</th><th>转入学校</th><th class="num">名额</th></tr></thead><tbody>' +
+        (transferRows || '<tr><td colspan="6">本次运行没有结转记录</td></tr>') + '</tbody></table></div>' +
+        '<h4 style="margin:14px 0 8px;font-size:13px">投档日志（' + logs.length + '）</h4>' +
+        '<div class="table-wrap" style="max-height:360px;overflow:auto"><table><thead><tr><th class="num">顺序</th><th>考生</th><th class="num">批次</th><th class="num">志愿</th><th>计划（学校）</th><th>动作</th><th>理由</th><th class="num">余额</th></tr></thead><tbody>' +
+        (logRows || '<tr><td colspan="8">本次运行没有日志</td></tr>') + '</tbody></table></div>' +
+        (logs.length > shownLogs.length ? '<div class="empty-hint">仅显示前 ' + shownLogs.length + ' 条日志，共 ' + logs.length + ' 条。</div>' : '');
+
+      $('btnCloseRunDetail').addEventListener('click', function () { panel.hidden = true; });
+      panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }).catch(function (e) {
+      box.innerHTML = '<div class="empty-hint">运行详情读取失败：' + esc(e.message) + '</div>';
     });
   }
 
@@ -1127,6 +1184,11 @@
       editState = { sub: sub, kind: kind, index: index, isNew: false };
       renderEditFields();
       if (btn.getAttribute('data-del-sub')) deleteRecord();
+    });
+
+    $('historyTable').addEventListener('click', function (e) {
+      var btn = e.target.closest ? e.target.closest('[data-view-run]') : null;
+      if (btn) showRunDetail(btn.getAttribute('data-view-run'));
     });
     $('btnNewRecord').addEventListener('click', function () {
       editState = { sub: App.sub, kind: App.sub === 'school' ? 'senior' : '', index: -1, isNew: true };

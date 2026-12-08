@@ -45,6 +45,7 @@
   }
 
   function getRuns() { return request('GET', '/api/runs'); }
+  function getRun(runId) { return request('GET', '/api/runs/' + encodeURIComponent(runId)); }
   function run(params, maxBatch) { return request('POST', '/api/runs', { params: params, maxBatch: maxBatch }); }
   function preview(dataset, params, maxBatch) {
     return request('POST', '/api/runs/preview', { dataset: dataset, params: params, maxBatch: maxBatch });
@@ -273,6 +274,7 @@
     save: saveDataset,
     getDataset: getDataset,
     getRuns: getRuns,
+    getRun: getRun,
     run: run,
     preview: preview,
     getTests: getTests,

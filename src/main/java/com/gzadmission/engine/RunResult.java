@@ -41,8 +41,8 @@ public record RunResult(
                             String quotaJuniorId, int prefOrder, int order, int score, int tieNo) {
     }
 
-    public record PlacementLog(int order, String studentId, String planId, String type,
-                               String reason, int quotaBefore, int quotaAfter) {
+    public record PlacementLog(int order, String studentId, String planId, int batch, int prefOrder,
+                               String type, String reason, int quotaBefore, int quotaAfter) {
     }
 
     public record Transfer(int seq, int batch, String fromPlanId, String fromSchoolId,

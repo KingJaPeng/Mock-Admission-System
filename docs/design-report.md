@@ -185,7 +185,7 @@ erDiagram
 | `preference` | 志愿 | `(year, student_id, batch, pref_order)` 唯一；同一考生不可重复填同一计划 |
 | `simulation_run` | 运行快照 | 保存规则参数、数据版本与完整数据集 JSON，保证已完成运行可追溯 |
 | `admission_result` | 录取明细 | `UNIQUE(run_id, student_id)` 实现硬约束①；`placement_order` 用于确定末位考生 |
-| `placement_log` | 投档日志 | 记录 admit/skip、理由与操作前后余额 |
+| `placement_log` | 投档日志 | 记录批次、志愿序号、admit/skip、理由与操作前后余额 |
 | `transfer_log` | 结转流水 | 记录来源计划、目标计划、名额与结转序号 |
 
 历史运行表 `admission_result`、`placement_log`、`transfer_log` 对考生与计划只做逻辑引用，不设外键。这样修改或删除基础数据不会破坏已完成运行的快照；运行输入本身已完整保存在 `simulation_run.dataset_snapshot` 中。

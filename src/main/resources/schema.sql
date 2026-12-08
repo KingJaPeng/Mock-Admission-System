@@ -146,6 +146,8 @@ CREATE TABLE IF NOT EXISTS placement_log (
     placement_order INT         NOT NULL,
     student_id      VARCHAR(32) NULL,
     plan_id         VARCHAR(32) NULL,
+    batch           INT         NULL COMMENT '投档批次',
+    pref_order      INT         NULL COMMENT '志愿序号',
     event_type      VARCHAR(10) NOT NULL COMMENT 'admit / skip',
     reason          VARCHAR(255) NOT NULL COMMENT '录取或跳过理由',
     quota_before    INT         NOT NULL COMMENT '当时余额',

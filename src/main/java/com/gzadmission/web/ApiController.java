@@ -8,6 +8,7 @@ import com.gzadmission.service.SelfTestService;
 import com.gzadmission.service.ValidationService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -70,6 +71,15 @@ public class ApiController {
     @GetMapping("/runs")
     public List<Map<String, Object>> runs() {
         return repository.listRuns();
+    }
+
+    @GetMapping("/runs/{runId}")
+    public Map<String, Object> runDetail(@PathVariable String runId) {
+        Map<String, Object> detail = repository.findRunDetail(runId);
+        if (detail == null) {
+            throw ApiException.notFound("运行记录不存在：" + runId);
+        }
+        return detail;
     }
 
     @GetMapping("/tests")

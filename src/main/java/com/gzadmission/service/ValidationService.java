@@ -132,6 +132,29 @@ public class ValidationService {
                 errors.add("计划 " + p.id() + " 类别与批次不匹配（批次 " + b + " 应为 " + expected + "）");
             }
 
+            if (school != null && "senior".equals(school.kind())) {
+                int schoolBatch = school.batch() == null ? 0 : school.batch();
+                if (b == 1) {
+                    if (schoolBatch != 3) {
+                        errors.add("自主招生计划 " + p.id() + " 所属高中 " + p.schoolId() + " 应为第三批高中");
+                    }
+                    if (!school.hasSelf()) {
+                        errors.add("高中 " + p.schoolId() + " 未开启自主招生，却存在第一批计划 " + p.id());
+                    }
+                } else if (b == 2) {
+                    if (schoolBatch != 3) {
+                        errors.add("名额分配计划 " + p.id() + " 所属高中 " + p.schoolId() + " 应为第三批高中");
+                    }
+                    if (!school.hasQuota()) {
+                        errors.add("高中 " + p.schoolId() + " 未开启名额分配，却存在第二批计划 " + p.id());
+                    }
+                } else if (b == 3 && schoolBatch != 3) {
+                    errors.add("第三批计划 " + p.id() + " 所属高中 " + p.schoolId() + " 的统招批次应为 3");
+                } else if (b == 4 && schoolBatch != 4) {
+                    errors.add("第四批计划 " + p.id() + " 所属高中 " + p.schoolId() + " 的统招批次应为 4");
+                }
+            }
+
             if (p.initialQuota() == null || p.initialQuota() < 0) {
                 errors.add("计划 " + p.id() + " 初始名额非法：" + p.initialQuota());
             }
@@ -156,6 +179,64 @@ public class ValidationService {
                     + (p.quotaJuniorId() == null ? "" : p.quotaJuniorId());
             if (!planKey.add(key)) {
                 errors.add("同一高中同批次计划重复：" + p.schoolId() + " 批次 " + b);
+            }
+        }
+
+        // 高中计划切分：自招 10% → 名额 50% → 剩余统招，且三部分合计等于总计划
+        Map<String, int[]> planSums = new HashMap<>();
+        for (Dataset.Plan p : plans) {
+            int[] sums = planSums.computeIfAbsent(p.schoolId(), k -> new int[4]);
+            int quota = p.initialQuota() == null ? 0 : p.initialQuota();
+            int b = p.batch() == null ? 0 : p.batch();
+            if (b >= 1 && b <= 3) {
+                sums[b] += quota;
+            }
+        }
+        for (Dataset.School school : seniors) {
+            int schoolBatch = school.batch() == null ? 0 : school.batch();
+            int[] sums = planSums.getOrDefault(school.id(), new int[4]);
+            if (schoolBatch == 4) {
+                if (sums[1] + sums[2] > 0) {
+                    errors.add("第四批高中 " + school.id() + " 不应设置自主招生或名额分配计划");
+                }
+                continue;
+            }
+            if (schoolBatch != 3) {
+                continue;
+            }
+            int total = school.totalPlan() == null ? 0 : school.totalPlan();
+            int self = sums[1];
+            int quota = sums[2];
+            int unified = sums[3];
+            if (total > 0) {
+                if (self + quota + unified != total) {
+                    errors.add("高中 " + school.id() + " 的计划合计 " + (self + quota + unified)
+                            + " 与总计划 " + total + " 不一致（自招 " + self + "，名额 " + quota
+                            + "，统招 " + unified + "）");
+                }
+                int expectedSelf = (int) Math.round(total * 0.1);
+                int expectedQuota = (int) Math.round(total * 0.5);
+                int tolerance = Math.max(1, total / 100);
+                if (school.hasSelf() && Math.abs(self - expectedSelf) > tolerance) {
+                    warnings.add("高中 " + school.id() + " 自主招生计划 " + self
+                            + " 与总计划的 10%（" + expectedSelf + "）偏差较大");
+                }
+                if (school.hasQuota() && Math.abs(quota - expectedQuota) > tolerance) {
+                    warnings.add("高中 " + school.id() + " 名额分配计划 " + quota
+                            + " 与总计划的 50%（" + expectedQuota + "）偏差较大");
+                }
+            }
+            if (!school.hasSelf() && self > 0) {
+                errors.add("高中 " + school.id() + " 未开启自主招生，却存在自主招生计划");
+            }
+            if (school.hasSelf() && self == 0) {
+                warnings.add("高中 " + school.id() + " 已开启自主招生，但没有第一批计划");
+            }
+            if (!school.hasQuota() && quota > 0) {
+                errors.add("高中 " + school.id() + " 未开启名额分配，却存在名额分配计划");
+            }
+            if (school.hasQuota() && quota == 0) {
+                warnings.add("高中 " + school.id() + " 已开启名额分配，但没有第二批计划");
             }
         }
 

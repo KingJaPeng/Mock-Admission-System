@@ -164,11 +164,13 @@ public class DatasetRepository {
         List<Object[]> logRows = new ArrayList<>();
         for (RunResult.PlacementLog log : result.logs()) {
             logRows.add(new Object[]{result.runId(), log.order(), log.studentId(), log.planId(),
-                    log.type(), log.reason(), log.quotaBefore(), log.quotaAfter()});
+                    log.batch(), log.prefOrder(), log.type(), log.reason(), log.quotaBefore(),
+                    log.quotaAfter()});
         }
         if (!logRows.isEmpty()) {
             jdbc.batchUpdate("INSERT INTO placement_log (run_id, placement_order, student_id, plan_id, "
-                            + "event_type, reason, quota_before, quota_after) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "batch, pref_order, event_type, reason, quota_before, quota_after) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     logRows);
         }
 
@@ -215,6 +217,114 @@ public class DatasetRepository {
     public int countRuns() {
         Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM simulation_run", Integer.class);
         return count == null ? 0 : count;
+    }
+
+    /** 单次运行的完整明细：运行信息 + 录取名单 + 投档日志 + 结转流水。 */
+    public Map<String, Object> findRunDetail(String runId) {
+        List<Map<String, Object>> runs = jdbc.query(
+                "SELECT run_id, created_at, year, control_line_L, first_tier_G1, tier_gap_delta, "
+                        + "data_version, max_batch, student_count, admitted_count, effective_total, "
+                        + "admitted_total, violations, status FROM simulation_run WHERE run_id = ?",
+                (rs, i) -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("runId", rs.getString("run_id"));
+                    row.put("createdAt", rs.getString("created_at"));
+                    row.put("year", rs.getInt("year"));
+                    row.put("params", Map.of(
+                            "year", rs.getInt("year"),
+                            "L", rs.getInt("control_line_L"),
+                            "G1", rs.getInt("first_tier_G1"),
+                            "delta", rs.getInt("tier_gap_delta")));
+                    row.put("dataVersion", rs.getString("data_version"));
+                    row.put("maxBatch", rs.getInt("max_batch"));
+                    row.put("studentCount", rs.getInt("student_count"));
+                    row.put("admittedCount", rs.getInt("admitted_count"));
+                    row.put("effectiveTotal", rs.getInt("effective_total"));
+                    row.put("admittedTotal", rs.getInt("admitted_total"));
+                    row.put("violations", rs.getInt("violations"));
+                    row.put("status", rs.getString("status"));
+                    return row;
+                }, runId);
+        if (runs.isEmpty()) {
+            return null;
+        }
+
+        List<Map<String, Object>> admissions = jdbc.query(
+                "SELECT ar.placement_order, ar.student_id, ar.student_name, ar.plan_id, ar.school_id, "
+                        + "COALESCE(sc.school_name, ar.school_id) AS school_name, ar.batch, ar.pref_order, "
+                        + "ar.score, ar.tie_break_no, p.category, p.quota_junior_id "
+                        + "FROM admission_result ar "
+                        + "LEFT JOIN school sc ON sc.school_id = ar.school_id "
+                        + "LEFT JOIN admission_plan p ON p.plan_id = ar.plan_id "
+                        + "WHERE ar.run_id = ? ORDER BY ar.placement_order",
+                (rs, i) -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("order", rs.getInt("placement_order"));
+                    row.put("studentId", rs.getString("student_id"));
+                    row.put("studentName", rs.getString("student_name"));
+                    row.put("planId", rs.getString("plan_id"));
+                    row.put("schoolId", rs.getString("school_id"));
+                    row.put("schoolName", rs.getString("school_name"));
+                    row.put("batch", rs.getInt("batch"));
+                    row.put("prefOrder", rs.getInt("pref_order"));
+                    row.put("score", rs.getInt("score"));
+                    row.put("tieNo", rs.getInt("tie_break_no"));
+                    row.put("category", rs.getString("category"));
+                    row.put("quotaJuniorId", rs.getString("quota_junior_id"));
+                    return row;
+                }, runId);
+
+        List<Map<String, Object>> logs = jdbc.query(
+                "SELECT l.placement_order, l.student_id, l.plan_id, l.batch, l.pref_order, l.event_type, "
+                        + "l.reason, l.quota_before, l.quota_after, sc.school_name "
+                        + "FROM placement_log l "
+                        + "LEFT JOIN admission_plan p ON p.plan_id = l.plan_id "
+                        + "LEFT JOIN school sc ON sc.school_id = p.school_id "
+                        + "WHERE l.run_id = ? ORDER BY l.log_id",
+                (rs, i) -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("order", rs.getInt("placement_order"));
+                    row.put("studentId", rs.getString("student_id"));
+                    row.put("planId", rs.getString("plan_id"));
+                    row.put("batch", getIntOrNull(rs, "batch"));
+                    row.put("prefOrder", getIntOrNull(rs, "pref_order"));
+                    row.put("type", rs.getString("event_type"));
+                    row.put("reason", rs.getString("reason"));
+                    row.put("quotaBefore", rs.getInt("quota_before"));
+                    row.put("quotaAfter", rs.getInt("quota_after"));
+                    row.put("schoolName", rs.getString("school_name"));
+                    return row;
+                }, runId);
+
+        List<Map<String, Object>> transfers = jdbc.query(
+                "SELECT t.transfer_seq, t.batch, t.from_plan_id, t.to_plan_id, t.amount, "
+                        + "ps.school_id AS from_school_id, ss.school_name AS from_school_name, "
+                        + "pt.school_id AS to_school_id, st.school_name AS to_school_name "
+                        + "FROM transfer_log t "
+                        + "LEFT JOIN admission_plan ps ON ps.plan_id = t.from_plan_id "
+                        + "LEFT JOIN school ss ON ss.school_id = ps.school_id "
+                        + "LEFT JOIN admission_plan pt ON pt.plan_id = t.to_plan_id "
+                        + "LEFT JOIN school st ON st.school_id = pt.school_id "
+                        + "WHERE t.run_id = ? ORDER BY t.transfer_seq",
+                (rs, i) -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("seq", rs.getInt("transfer_seq"));
+                    row.put("batch", rs.getInt("batch"));
+                    row.put("fromPlanId", rs.getString("from_plan_id"));
+                    row.put("toPlanId", rs.getString("to_plan_id"));
+                    row.put("amount", rs.getInt("amount"));
+                    row.put("fromSchoolId", rs.getString("from_school_id"));
+                    row.put("fromSchoolName", rs.getString("from_school_name"));
+                    row.put("toSchoolId", rs.getString("to_school_id"));
+                    row.put("toSchoolName", rs.getString("to_school_name"));
+                    return row;
+                }, runId);
+
+        Map<String, Object> detail = new LinkedHashMap<>(runs.get(0));
+        detail.put("admissions", admissions);
+        detail.put("logs", logs);
+        detail.put("transfers", transfers);
+        return detail;
     }
 
     private String json(Object value) {

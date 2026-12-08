@@ -495,8 +495,8 @@ public final class AdmissionEngine {
                 blankToNull(plan.quotaJuniorId()), order(pref), orderSeq[0], score(student), tie(student));
         admissions.add(record);
         admittedByStudent.put(student.id(), record);
-        logs.add(new RunResult.PlacementLog(orderSeq[0], student.id(), plan.id(), "admit",
-                reason, before, acc.remaining));
+        logs.add(new RunResult.PlacementLog(orderSeq[0], student.id(), plan.id(), batch(plan),
+                order(pref), "admit", reason, before, acc.remaining));
     }
 
     private static void markSkip(Dataset.Student student, Dataset.Preference pref, String reason,
@@ -512,8 +512,8 @@ public final class AdmissionEngine {
         skipMap.put(key, reason);
         Acc acc = planState.get(pref.planId());
         int before = acc == null ? 0 : acc.remaining;
-        logs.add(new RunResult.PlacementLog(orderSeq[0], student.id(), pref.planId(), "skip",
-                reason, before, before));
+        logs.add(new RunResult.PlacementLog(orderSeq[0], student.id(), pref.planId(), batch(pref),
+                order(pref), "skip", reason, before, before));
     }
 
     private static void transferOut(Dataset.Plan plan, Dataset.Plan target, int amount, int batch,

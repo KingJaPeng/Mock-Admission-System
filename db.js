@@ -1,5 +1,6 @@
 /* ============================================================
  * db.js — 数据层：内存数据集、localStorage 持久化、导入导出、校验
+ * 定位：课程早期的浏览器独立原型；正式版本见 src/main/resources/static/js/db.js
  * 浏览器：window.DB  |  Node：module.exports
  * ============================================================ */
 (function (root, factory) {

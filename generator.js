@@ -1,6 +1,7 @@
 /* ============================================================
- * generator.js — 可复现虚构数据生成器
+ * generator.js — 可复现虚构数据生成器（浏览器原型版）
  * 同一随机种子 → 完全相同的数据集（满足"保存随机种子或生成配置"）
+ * 定位：课程早期的浏览器独立原型；正式版本见 src/main/java/com/gzadmission/service/DatasetGenerator.java
  * 浏览器：window.Generator  |  Node：module.exports
  * ============================================================ */
 (function (root, factory) {

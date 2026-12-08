@@ -1,4 +1,6 @@
-/* ===== 简化广州中考录取模拟系统 · 样式 ===== */
+/* ===== 简化广州中考录取模拟系统 · 样式 =====
+ * 定位：课程早期的浏览器独立原型样式；正式版本见 src/main/resources/static/css/style.css
+ * ============================================ */
 :root{
   --bg:#f5f6f8; --surface:#ffffff; --surface-2:#fafbfc; --line:#e3e6ea;
   --text:#1f2430; --muted:#6b7280; --brand:#185FA5; --brand-d:#0C447C;

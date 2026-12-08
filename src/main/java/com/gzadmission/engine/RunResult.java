@@ -1,5 +1,6 @@
 package com.gzadmission.engine;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.List;
@@ -19,9 +20,9 @@ public record RunResult(
         List<Admission> admissions,
         List<PlacementLog> logs,
         List<Transfer> transfers,
-        Map<String, PlanState> planState,
+        @JsonIgnore Map<String, PlanState> planState,
         List<PlanStat> planStats,
-        Map<String, StudentOutcome> studentOutcome,
+        @JsonIgnore Map<String, StudentOutcome> studentOutcome,
         Stats stats,
         List<StudentOutcome> studentOutcomeList,
         List<ConstraintCheck> constraints,

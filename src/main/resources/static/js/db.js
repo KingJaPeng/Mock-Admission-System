@@ -46,7 +46,32 @@
 
   function getRuns() { return request('GET', '/api/runs'); }
   function getRun(runId) { return request('GET', '/api/runs/' + encodeURIComponent(runId)); }
-  function run(params, maxBatch) { return request('POST', '/api/runs', { params: params, maxBatch: maxBatch }); }
+  function getRunStatus(runId) { return request('GET', '/api/runs/' + encodeURIComponent(runId) + '/status'); }
+  function getRunResult(runId) { return request('GET', '/api/runs/' + encodeURIComponent(runId) + '/result'); }
+  /** 服务端生成大规模数据集，返回摘要（随后重新 GET /api/dataset）。 */
+  function generate(opts) { return request('POST', '/api/dataset/generate', opts || {}); }
+  function run(params, maxBatch, onProgress) {
+    return request('POST', '/api/runs', { params: params, maxBatch: maxBatch }).then(function (start) {
+      var runId = start.runId;
+      var deadline = Date.now() + 30 * 60 * 1000;
+      function wait() {
+        return getRunStatus(runId).then(function (status) {
+          if (onProgress) onProgress(status, runId);
+          if (status.status === 'finished') {
+            return getRunResult(runId);
+          }
+          if (status.status === 'failed') {
+            throw new Error('后台投档失败，请查看服务端日志');
+          }
+          if (Date.now() > deadline) {
+            throw new Error('投档超时（30 分钟）');
+          }
+          return new Promise(function (resolve) { setTimeout(resolve, 800); }).then(wait);
+        });
+      }
+      return wait();
+    });
+  }
   function preview(dataset, params, maxBatch) {
     return request('POST', '/api/runs/preview', { dataset: dataset, params: params, maxBatch: maxBatch });
   }
@@ -275,6 +300,9 @@
     getDataset: getDataset,
     getRuns: getRuns,
     getRun: getRun,
+    getRunStatus: getRunStatus,
+    getRunResult: getRunResult,
+    generate: generate,
     run: run,
     preview: preview,
     getTests: getTests,

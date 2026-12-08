@@ -98,16 +98,16 @@
         <h3>虚构数据生成器</h3>
         <div class="form-row">
           <label>随机种子 <input type="number" id="genSeed" value="20261117"></label>
-          <label>初中数 <input type="number" id="genJunior" value="6" min="1" max="500"></label>
-          <label>高中数 <input type="number" id="genSenior" value="8" min="1" max="150"></label>
-          <label>考生数 <input type="number" id="genStudents" value="120" min="1" max="5000"></label>
-          <label>每校计划 <input type="number" id="genPlanEach" value="20" min="1" max="200"></label>
+          <label>初中数 <input type="number" id="genJunior" value="500" min="1" max="500"></label>
+          <label>高中数 <input type="number" id="genSenior" value="150" min="1" max="150"></label>
+          <label>考生数 <input type="number" id="genStudents" value="20000" min="1" max="150000"></label>
+          <label>每校计划（0=按考生数自动） <input type="number" id="genPlanEach" value="0" min="0" max="2000"></label>
           <button class="btn btn-primary" id="btnGenerate">生成并载入</button>
         </div>
         <div class="form-row">
           <label class="check"><input type="checkbox" id="genSelfAdmission" checked> 部分高中设第一批自招</label>
           <label class="check"><input type="checkbox" id="genQuota" checked> 设第二批名额分配</label>
-          <span class="hint">种子相同则生成结果完全一致，便于复现与验收。</span>
+          <span class="hint">种子相同则生成结果完全一致，便于复现与验收。2 万考生由服务端生成并直接入库，浏览器只加载必要数据。</span>
         </div>
       </div>
 

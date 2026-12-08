@@ -3,9 +3,12 @@ package com.gzadmission.web;
 import com.gzadmission.engine.RunResult;
 import com.gzadmission.model.Dataset;
 import com.gzadmission.repo.DatasetRepository;
+import com.gzadmission.service.DatasetGenerator;
 import com.gzadmission.service.RunService;
 import com.gzadmission.service.SelfTestService;
 import com.gzadmission.service.ValidationService;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -27,14 +30,17 @@ public class ApiController {
     private final ValidationService validationService;
     private final RunService runService;
     private final SelfTestService selfTestService;
+    private final DatasetGenerator generator;
     private final JdbcTemplate jdbc;
 
     public ApiController(DatasetRepository repository, ValidationService validationService,
-                         RunService runService, SelfTestService selfTestService, JdbcTemplate jdbc) {
+                         RunService runService, SelfTestService selfTestService,
+                         DatasetGenerator generator, JdbcTemplate jdbc) {
         this.repository = repository;
         this.validationService = validationService;
         this.runService = runService;
         this.selfTestService = selfTestService;
+        this.generator = generator;
         this.jdbc = jdbc;
     }
 
@@ -49,7 +55,32 @@ public class ApiController {
         if (!Boolean.TRUE.equals(report.get("ok"))) {
             throw ApiException.badRequest(errorText(report));
         }
-        return repository.replaceAll(dataset);
+        repository.replaceAll(dataset);
+        return repository.load();
+    }
+
+    /** 服务端生成大规模模拟数据，返回摘要而不是全量数据。 */
+    @PostMapping("/dataset/generate")
+    public DatasetGenerator.Summary generate(@RequestBody(required = false) GenerateRequest request) {
+        GenerateRequest req = request == null ? new GenerateRequest() : request;
+        DatasetGenerator.Options options = new DatasetGenerator.Options(
+                value(req.year(), 2026),
+                req.seed() == null ? 20261117L : req.seed(),
+                value(req.juniorCount(), 500),
+                value(req.seniorCount(), 150),
+                value(req.studentCount(), 20000),
+                value(req.planEach(), 0),
+                req.withSelf() == null || req.withSelf(),
+                req.withQuota() == null || req.withQuota(),
+                value(req.controlLine(), 492),
+                value(req.firstTier(), 712),
+                value(req.delta(), 40));
+        long start = System.currentTimeMillis();
+        Dataset dataset = generator.generate(options);
+        repository.replaceAll(dataset);
+        int planEach = dataset.seniors().isEmpty() || dataset.seniors().get(0).totalPlan() == null
+                ? 0 : dataset.seniors().get(0).totalPlan();
+        return generator.summarize(dataset, planEach, System.currentTimeMillis() - start);
     }
 
     @PostMapping("/dataset/validate")
@@ -58,8 +89,8 @@ public class ApiController {
     }
 
     @PostMapping("/runs")
-    public RunResult run(@RequestBody RunRequest request) {
-        return runService.run(request.params(), request.maxBatch() == null ? 4 : request.maxBatch());
+    public Map<String, Object> run(@RequestBody RunRequest request) {
+        return runService.start(request.params(), request.maxBatch() == null ? 4 : request.maxBatch());
     }
 
     @PostMapping("/runs/preview")
@@ -80,6 +111,29 @@ public class ApiController {
             throw ApiException.notFound("运行记录不存在：" + runId);
         }
         return detail;
+    }
+
+    @GetMapping("/runs/{runId}/status")
+    public Map<String, Object> runStatus(@PathVariable String runId) {
+        Map<String, Object> status = repository.findRunStatus(runId);
+        if (status == null) {
+            throw ApiException.notFound("运行记录不存在：" + runId);
+        }
+        return status;
+    }
+
+    /** 返回完整 RunResult（仅 finished 可用），供前端渲染统计、查询与硬约束结果。 */
+    @GetMapping(value = "/runs/{runId}/result", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> runResult(@PathVariable String runId) {
+        String json = repository.findResultJson(runId);
+        if (json == null) {
+            Map<String, Object> status = repository.findRunStatus(runId);
+            if (status == null) {
+                throw ApiException.notFound("运行记录不存在：" + runId);
+            }
+            throw ApiException.badRequest("运行尚未完成，当前状态：" + status.get("status"));
+        }
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(json);
     }
 
     @GetMapping("/tests")
@@ -111,6 +165,19 @@ public class ApiController {
     private String errorText(Map<String, Object> report) {
         List<String> errors = (List<String>) report.getOrDefault("errors", List.of());
         return errors.isEmpty() ? "数据校验未通过" : "数据校验未通过：" + String.join("；", errors);
+    }
+
+    private static int value(Integer value, int fallback) {
+        return value == null ? fallback : value;
+    }
+
+    public record GenerateRequest(Long seed, Integer year, Integer juniorCount, Integer seniorCount,
+                                  Integer studentCount, Integer planEach, Boolean withSelf,
+                                  Boolean withQuota, Integer controlLine, Integer firstTier,
+                                  Integer delta) {
+        public GenerateRequest() {
+            this(null, null, null, null, null, null, null, null, null, null, null);
+        }
     }
 
     public record RunRequest(RunResult.Params params, Integer maxBatch) {

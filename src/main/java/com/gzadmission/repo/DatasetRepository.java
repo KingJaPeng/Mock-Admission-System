@@ -9,14 +9,21 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 
 /** 数据集与运行记录的 JDBC 持久化。 */
 @Repository
@@ -76,7 +83,7 @@ public class DatasetRepository {
     }
 
     @Transactional
-    public Dataset replaceAll(Dataset dataset) {
+    public void replaceAll(Dataset dataset) {
         jdbc.update("DELETE FROM preference");
         jdbc.update("DELETE FROM self_admission_qualification");
         jdbc.update("UPDATE admission_plan SET transfer_to_plan = NULL");
@@ -92,16 +99,15 @@ public class DatasetRepository {
             schoolRows.add(new Object[]{s.id(), s.name(), "senior", s.type(), s.batch(),
                     s.hasSelf() ? 1 : 0, s.hasQuota() ? 1 : 0, s.totalPlan() == null ? 0 : s.totalPlan()});
         }
-        jdbc.batchUpdate("INSERT INTO school (school_id, school_name, school_kind, senior_type, "
-                        + "zhaosheng_batch, has_self_admission, has_quota_allocation, total_plan) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                schoolRows);
+        batchInsert("INSERT INTO school (school_id, school_name, school_kind, senior_type, "
+                + "zhaosheng_batch, has_self_admission, has_quota_allocation, total_plan) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", schoolRows);
 
         List<Object[]> studentRows = new ArrayList<>();
         for (Dataset.Student s : dataset.students()) {
             studentRows.add(new Object[]{s.id(), s.name(), s.juniorId(), s.score(), s.tieNo()});
         }
-        jdbc.batchUpdate("INSERT INTO student (student_id, student_name, junior_school_id, total_score, "
+        batchInsert("INSERT INTO student (student_id, student_name, junior_school_id, total_score, "
                 + "tie_break_no) VALUES (?, ?, ?, ?, ?)", studentRows);
 
         List<Object[]> planRows = new ArrayList<>();
@@ -109,10 +115,9 @@ public class DatasetRepository {
             planRows.add(new Object[]{p.id(), p.year(), p.schoolId(), p.batch(), p.category(),
                     p.initialQuota(), p.controlLine(), p.quotaJuniorId(), null});
         }
-        jdbc.batchUpdate("INSERT INTO admission_plan (plan_id, year, school_id, batch, category, "
-                        + "initial_quota, control_line, quota_junior_id, transfer_to_plan) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                planRows);
+        batchInsert("INSERT INTO admission_plan (plan_id, year, school_id, batch, category, "
+                + "initial_quota, control_line, quota_junior_id, transfer_to_plan) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", planRows);
 
         List<Object[]> qualRows = new ArrayList<>();
         for (Dataset.Qualification q : dataset.qualifications()) {
@@ -121,7 +126,7 @@ public class DatasetRepository {
             qualRows.add(new Object[]{id, q.year(), q.studentId(), q.schoolId(),
                     Boolean.TRUE.equals(q.qualified()) ? 1 : 0, q.rank()});
         }
-        jdbc.batchUpdate("INSERT INTO self_admission_qualification (qual_id, year, student_id, school_id, "
+        batchInsert("INSERT INTO self_admission_qualification (qual_id, year, student_id, school_id, "
                 + "qualified, assessment_rank) VALUES (?, ?, ?, ?, ?, ?)", qualRows);
 
         List<Object[]> prefRows = new ArrayList<>();
@@ -130,23 +135,27 @@ public class DatasetRepository {
                     ? "PF-" + p.studentId() + "-" + p.batch() + "-" + p.order() : p.id();
             prefRows.add(new Object[]{id, p.year(), p.studentId(), p.batch(), p.order(), p.planId()});
         }
-        jdbc.batchUpdate("INSERT INTO preference (pref_id, year, student_id, batch, pref_order, "
+        batchInsert("INSERT INTO preference (pref_id, year, student_id, batch, pref_order, "
                 + "target_plan_id) VALUES (?, ?, ?, ?, ?, ?)", prefRows);
+    }
 
-        return load();
+    /** 异步运行：先落 running 记录，再在后台执行投档。 */
+    public void insertRunningRun(String runId, RunResult.Params params, int maxBatch, Dataset dataset) {
+        jdbc.update("INSERT INTO simulation_run (run_id, created_at, year, control_line_L, first_tier_G1, "
+                        + "tier_gap_delta, data_version, rule_snapshot, dataset_snapshot, max_batch, status) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running')",
+                runId, LocalDateTime.now().toString(), params.year(), params.L(), params.G1(),
+                params.delta(), DatasetVersion.of(dataset), json(params), compressJson(dataset), maxBatch);
     }
 
     @Transactional
-    public void saveRun(RunResult result, Dataset dataset) {
-        jdbc.update("INSERT INTO simulation_run (run_id, created_at, year, control_line_L, first_tier_G1, "
-                        + "tier_gap_delta, data_version, rule_snapshot, dataset_snapshot, max_batch, "
-                        + "student_count, admitted_count, effective_total, admitted_total, violations, status) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                result.runId(), result.createdAt(), result.year(), result.params().L(), result.params().G1(),
-                result.params().delta(), result.dataVersion(), json(result.params()), json(dataset),
-                result.maxBatch(), result.stats().studentCount(), result.stats().admittedCount(),
+    public void completeRun(RunResult result) {
+        jdbc.update("UPDATE simulation_run SET student_count = ?, admitted_count = ?, effective_total = ?, "
+                        + "admitted_total = ?, violations = ?, status = 'finished', result_snapshot = ? "
+                        + "WHERE run_id = ?",
+                result.stats().studentCount(), result.stats().admittedCount(),
                 result.stats().effectiveTotal(), result.stats().admittedTotal(),
-                result.violations().size(), "finished");
+                result.violations().size(), compressJson(result), result.runId());
 
         List<Object[]> resultRows = new ArrayList<>();
         for (RunResult.Admission a : result.admissions()) {
@@ -154,12 +163,9 @@ public class DatasetRepository {
                     a.studentName(), a.planId(), a.schoolId(), a.batch(), a.prefOrder(), a.order(),
                     a.score(), a.tieNo()});
         }
-        if (!resultRows.isEmpty()) {
-            jdbc.batchUpdate("INSERT INTO admission_result (result_id, run_id, student_id, student_name, "
-                            + "plan_id, school_id, batch, pref_order, placement_order, score, tie_break_no) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    resultRows);
-        }
+        batchInsert("INSERT INTO admission_result (result_id, run_id, student_id, student_name, "
+                + "plan_id, school_id, batch, pref_order, placement_order, score, tie_break_no) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", resultRows);
 
         List<Object[]> logRows = new ArrayList<>();
         for (RunResult.PlacementLog log : result.logs()) {
@@ -167,23 +173,54 @@ public class DatasetRepository {
                     log.batch(), log.prefOrder(), log.type(), log.reason(), log.quotaBefore(),
                     log.quotaAfter()});
         }
-        if (!logRows.isEmpty()) {
-            jdbc.batchUpdate("INSERT INTO placement_log (run_id, placement_order, student_id, plan_id, "
-                            + "batch, pref_order, event_type, reason, quota_before, quota_after) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    logRows);
-        }
+        batchInsert("INSERT INTO placement_log (run_id, placement_order, student_id, plan_id, "
+                + "batch, pref_order, event_type, reason, quota_before, quota_after) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", logRows);
 
         List<Object[]> transferRows = new ArrayList<>();
         for (RunResult.Transfer t : result.transfers()) {
             transferRows.add(new Object[]{result.runId() + "-T" + t.seq(), result.runId(), t.batch(),
                     t.fromPlanId(), t.toPlanId(), t.amount(), t.seq()});
         }
-        if (!transferRows.isEmpty()) {
-            jdbc.batchUpdate("INSERT INTO transfer_log (transfer_id, run_id, batch, from_plan_id, "
-                            + "to_plan_id, amount, transfer_seq) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    transferRows);
+        batchInsert("INSERT INTO transfer_log (transfer_id, run_id, batch, from_plan_id, "
+                + "to_plan_id, amount, transfer_seq) VALUES (?, ?, ?, ?, ?, ?, ?)", transferRows);
+    }
+
+    public void failRun(String runId, String message) {
+        jdbc.update("UPDATE simulation_run SET status = 'failed', result_snapshot = ? WHERE run_id = ?",
+                message == null ? "" : message.substring(0, Math.min(500, message.length())), runId);
+    }
+
+    public Map<String, Object> findRunStatus(String runId) {
+        List<Map<String, Object>> rows = jdbc.query(
+                "SELECT run_id, created_at, student_count, admitted_count, violations, status "
+                        + "FROM simulation_run WHERE run_id = ?",
+                (rs, i) -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("runId", rs.getString("run_id"));
+                    row.put("createdAt", rs.getString("created_at"));
+                    row.put("studentCount", rs.getInt("student_count"));
+                    row.put("admittedCount", rs.getInt("admitted_count"));
+                    row.put("violations", rs.getInt("violations"));
+                    row.put("status", rs.getString("status"));
+                    return row;
+                }, runId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /** 返回已完成运行的完整 RunResult JSON；未完成或不存在时返回 null。 */
+    public String findResultJson(String runId) {
+        List<String[]> rows = jdbc.query(
+                "SELECT status, result_snapshot FROM simulation_run WHERE run_id = ?",
+                (rs, i) -> new String[]{rs.getString("status"), rs.getString("result_snapshot")}, runId);
+        if (rows.isEmpty()) {
+            return null;
         }
+        String[] row = rows.get(0);
+        if (!"finished".equals(row[0]) || row[1] == null || row[1].isBlank()) {
+            return null;
+        }
+        return decompress(row[1]);
     }
 
     public List<Map<String, Object>> listRuns() {
@@ -332,6 +369,53 @@ public class DatasetRepository {
             return objectMapper.writeValueAsString(value);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("JSON 序列化失败", e);
+        }
+    }
+
+    /** 大数据集快照：JSON → GZIP → Base64，显著降低 simulation_run 存储压力。 */
+    private String compressJson(Object value) {
+        try {
+            byte[] raw = objectMapper.writeValueAsBytes(value);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            try (GZIPOutputStream gzip = new GZIPOutputStream(out)) {
+                gzip.write(raw);
+            }
+            return "gz:" + Base64.getEncoder().encodeToString(out.toByteArray());
+        } catch (IOException e) {
+            throw new IllegalStateException("JSON 压缩失败", e);
+        }
+    }
+
+    private String decompress(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        if (!value.startsWith("gz:")) {
+            return value;
+        }
+        byte[] compressed = Base64.getDecoder().decode(value.substring(3));
+        try (GZIPInputStream gzip = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int len;
+            while ((len = gzip.read(buffer)) >= 0) {
+                out.write(buffer, 0, len);
+            }
+            return out.toString(StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("JSON 解压失败", e);
+        }
+    }
+
+    /** 分块写入，避免单次 batch 过大导致内存与网络包压力。 */
+    private void batchInsert(String sql, List<Object[]> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        int chunk = 1000;
+        for (int from = 0; from < rows.size(); from += chunk) {
+            int to = Math.min(from + chunk, rows.size());
+            jdbc.batchUpdate(sql, rows.subList(from, to));
         }
     }
 

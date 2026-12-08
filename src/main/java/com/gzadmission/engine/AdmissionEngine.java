@@ -26,6 +26,12 @@ public final class AdmissionEngine {
     }
 
     public static RunResult run(Dataset dataset, RunResult.Params rawParams, int requestedBatch) {
+        return run(dataset, rawParams, requestedBatch, newRunId());
+    }
+
+    /** 允许调用方预先分配 runId（异步运行时先落 running 记录）。 */
+    public static RunResult run(Dataset dataset, RunResult.Params rawParams, int requestedBatch,
+                                String runId) {
         RunResult.Params p = normalize(rawParams);
         int maxBatch = Math.min(4, Math.max(1, requestedBatch));
         int year = p.year();
@@ -395,10 +401,9 @@ public final class AdmissionEngine {
                 effectiveTotal > 0 ? admissions.size() / (double) effectiveTotal : 0,
                 statMin, statMax, distribution, batchStats);
 
-        String runId = "R" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
-                + "-" + ThreadLocalRandom.current().nextInt(100, 1000);
+        String finalRunId = runId == null || runId.isBlank() ? newRunId() : runId;
 
-        RunResult partial = new RunResult(runId, LocalDateTime.now().toString(), year, p,
+        RunResult partial = new RunResult(finalRunId, LocalDateTime.now().toString(), year, p,
                 DatasetVersion.of(dataset), maxBatch, tierLines(p), admissions, logs, transfers,
                 toPlanStateMap(planState), planStats, outcomeMap, stats, outcomeList,
                 List.of(), List.of());
@@ -545,6 +550,11 @@ public final class AdmissionEngine {
     }
 
     // ---------------- 规则与工具 ----------------
+
+    public static String newRunId() {
+        return "R" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
+                + "-" + ThreadLocalRandom.current().nextInt(1000, 10000);
+    }
 
     public static RunResult.Params normalize(RunResult.Params params) {
         int year = params == null ? 2026 : params.year();

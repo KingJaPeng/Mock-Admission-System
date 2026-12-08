@@ -5,30 +5,56 @@ import com.gzadmission.engine.RunResult;
 import com.gzadmission.model.Dataset;
 import com.gzadmission.repo.DatasetRepository;
 import com.gzadmission.web.ApiException;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
 
-/** 投档运行编排：运行前校验 → 执行 → 保存运行快照与结果。 */
+/** 投档运行编排：运行前校验 → 异步执行 → 保存运行快照与结果。 */
 @Service
 public class RunService {
 
     private final DatasetRepository repository;
     private final ValidationService validationService;
+    private final ExecutorService executor;
 
-    public RunService(DatasetRepository repository, ValidationService validationService) {
+    public RunService(DatasetRepository repository, ValidationService validationService,
+                      @Qualifier("admissionExecutor") ExecutorService executor) {
         this.repository = repository;
         this.validationService = validationService;
+        this.executor = executor;
     }
 
-    public RunResult run(RunResult.Params params, int maxBatch) {
+    /**
+     * 启动一次后台投档。立即返回 runId 与 running 状态，
+     * 前端通过 /api/runs/{runId}/status 轮询，完成后读取 /result。
+     */
+    public Map<String, Object> start(RunResult.Params params, int maxBatch) {
         Dataset dataset = repository.load();
         prepare(dataset, params);
+
         RunResult.Params p = AdmissionEngine.normalize(params);
-        RunResult result = AdmissionEngine.run(dataset, p, maxBatch);
-        repository.saveRun(result, dataset);
-        return result;
+        int batch = Math.min(4, Math.max(1, maxBatch));
+        String runId = AdmissionEngine.newRunId();
+        repository.insertRunningRun(runId, p, batch, dataset);
+
+        executor.submit(() -> {
+            try {
+                RunResult result = AdmissionEngine.run(dataset, p, batch, runId);
+                repository.completeRun(result);
+            } catch (Throwable error) {
+                repository.failRun(runId, error.getMessage());
+            }
+        });
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("runId", runId);
+        body.put("status", "running");
+        body.put("maxBatch", batch);
+        return body;
     }
 
     /** 案例对照使用：对传入的数据集运行，但不写入运行历史。 */

@@ -36,7 +36,27 @@ admission-sim/
 - Maven 3.9+
 - MySQL 8.0+（本机开发使用 MySQL 9.2）
 
-## 初始化与启动
+## 一键启动（推荐）
+
+克隆仓库后，进入项目根目录：
+
+```powershell
+git clone git@github.com:KingJaPeng/-.git admission-sim
+cd admission-sim
+```
+
+**Windows**：双击 `start\start-windows.bat`，按提示输入 MySQL 密码即可。脚本会自动检查 Java/Maven、创建 `gz_admission` 数据库并启动服务，成功后访问 <http://localhost:8080>。
+
+**macOS / Linux**：
+
+```bash
+chmod +x start/start-mac-linux.sh
+./start/start-mac-linux.sh
+```
+
+脚本只读取环境变量 `DB_USERNAME`、`DB_PASSWORD`、`DB_HOST`、`DB_PORT`、`DB_NAME`，不会把密码写入任何文件。按 `Ctrl+C` 停止服务。
+
+## 手动启动
 
 1. 创建数据库（只需一次）：
 
@@ -55,7 +75,8 @@ $env:DB_PASSWORD = "你的MySQL口令"
 3. 启动：
 
 ```powershell
-mvn spring-boot:run
+mvn -DskipTests package
+java -jar target\admission-sim-1.0.0.jar
 ```
 
 启动后访问 <http://localhost:8080>。应用会自动执行 `schema.sql` 建表；基础数据通过页面录入或使用“预测试与验收 → 载入小数据集”。

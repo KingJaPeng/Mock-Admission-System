@@ -46,7 +46,7 @@
   /**
    * @param {Object} opts
    *  seed, year, juniorCount, seniorCount, studentCount, planEach,
-   *  withSelf, withQuota, controlLine
+   *  withSelf, withQuota, controlLine, firstTier, delta
    */
   function generate(opts) {
     opts = opts || {};
@@ -59,6 +59,12 @@
     var withSelf = opts.withSelf !== false;
     var withQuota = opts.withQuota !== false;
     var controlLine = Number(opts.controlLine) || 492;
+    var firstTier = Number(opts.firstTier) || (controlLine + 200);
+    var delta = Number(opts.delta) || 40;
+    var demoCount = Math.ceil(seniorCount * 0.7);
+    // 学校参考难度：第三批从第一梯度线下方开始递减，第四批整体更低
+    var strengthStep = Math.max(4, Math.round(delta / 6));
+    var seniorCutoff = {};
 
     var rng = mulberry32(seed >>> 0);
 
@@ -105,11 +111,21 @@
     for (var s = 0; s < seniorCount; s++) {
       var sid = 'H' + pad(s + 1, 3);
       seniorIds.push(sid);
-      var demonstration = s < Math.ceil(seniorCount * 0.7);
+      var demonstration = s < demoCount;
       var batch = demonstration ? 3 : 4;
       var hasSelf = demonstration && withSelf && rng() < 0.45;
       var hasQuota = demonstration && withQuota && rng() < 0.85;
       var totalPlan = planEach;
+
+      // 学校越靠前越难考：第三批从 G₁ 下方递减，第四批整体低于第三批
+      var cutoff;
+      if (batch === 3) {
+        cutoff = Math.max(controlLine + 20, firstTier - 40 - s * strengthStep);
+      } else {
+        cutoff = Math.max(controlLine + 5,
+          controlLine + 50 - (s - demoCount) * Math.max(3, Math.round(strengthStep * 0.7)));
+      }
+      seniorCutoff[sid] = cutoff;
 
       dataset.seniors.push({
         id: sid,
@@ -124,7 +140,7 @@
 
       if (batch === 4) {
         planSeq++;
-        dataset.plans.push(makePlan('P' + pad(planSeq, 4), year, sid, 4, 'unified', totalPlan, controlLine, null));
+        dataset.plans.push(makePlan('P' + pad(planSeq, 4), year, sid, 4, 'unified', totalPlan, cutoff, null));
         continue;
       }
 
@@ -137,7 +153,8 @@
 
       if (selfQuota > 0) {
         planSeq++;
-        dataset.plans.push(makePlan('P' + pad(planSeq, 4), year, sid, 1, 'self_admission', selfQuota, controlLine, null));
+        dataset.plans.push(makePlan('P' + pad(planSeq, 4), year, sid, 1, 'self_admission', selfQuota,
+          Math.max(controlLine, cutoff - 40), null));
       }
 
       if (quotaQuota > 0) {
@@ -153,7 +170,7 @@
 
       if (unified > 0) {
         planSeq++;
-        dataset.plans.push(makePlan('P' + pad(planSeq, 4), year, sid, 3, 'unified', unified, controlLine, null));
+        dataset.plans.push(makePlan('P' + pad(planSeq, 4), year, sid, 3, 'unified', unified, cutoff, null));
       } else if (unified < 0) {
         // 理论上不会发生，防御性处理
         unified = 0;
@@ -241,6 +258,33 @@
       });
     }
 
+    function cutoffOf(plan) {
+      return seniorCutoff[plan.schoolId] || 0;
+    }
+
+    function byCutoffDesc(a, b) {
+      return cutoffOf(b) - cutoffOf(a);
+    }
+
+    /** 分层抽样：最强一档取 1 个，之后每档取 1–2 个，保证冲、稳、保都有覆盖。 */
+    function stratified(rng, pool, count) {
+      var sorted = pool.slice().sort(byCutoffDesc);
+      if (sorted.length <= count) return sorted;
+      var groups = [sorted.slice(0, 1)];
+      for (var i = 1; i < sorted.length; i += 2) {
+        groups.push(sorted.slice(i, i + 2));
+      }
+      var picked = [];
+      for (var g = 0; g < groups.length && picked.length < count; g++) {
+        var take = g === 0 ? 1 : 1 + Math.floor(rng() * 2);
+        picked = picked.concat(shuffle(rng, groups[g]).slice(0, take));
+      }
+      for (var k = 0; k < sorted.length && picked.length < count; k++) {
+        if (picked.indexOf(sorted[k]) < 0) picked.push(sorted[k]);
+      }
+      return picked.slice(0, count);
+    }
+
     dataset.students.forEach(function (st) {
       // 第一批：仅获得资格者填报，且填自己获得资格的学校
       var quals = qualByStudent[st.id] || [];
@@ -252,19 +296,34 @@
         if (selfPlan) addPref(st.id, 1, 1, selfPlan.id);
       }
 
-      // 第二批：本初中的名额分配计划
+      // 第二批：本初中的名额分配计划，按学校难度从高到低填
       var juniorQuotaPlans = quotaByJunior[st.juniorId] || [];
       if (juniorQuotaPlans.length) {
-        var quotaPicks = sample(rng, juniorQuotaPlans, 1 + Math.floor(rng() * 3));
+        var quotaPicks = stratified(rng, juniorQuotaPlans, 1 + Math.floor(rng() * 3));
+        quotaPicks.sort(byCutoffDesc);
         quotaPicks.forEach(function (p, idx) { addPref(st.id, 2, idx + 1, p.id); });
       }
 
-      // 第三批、第四批：按随机顺序填报统招计划
+      // 第三批、第四批：只填分数够得着的学校，再按难度从高到低排列
       [3, 4].forEach(function (batch) {
         var pools = plansByBatch[batch];
         if (!pools.length) return;
-        var count = 1 + Math.floor(rng() * Math.min(6, pools.length));
-        var picks = sample(rng, pools, count);
+        var reachable = pools.filter(function (p) {
+          return cutoffOf(p) <= st.score + 40;
+        });
+        if (!reachable.length) {
+          // 分数够不着本批次任何学校时，最多保留一个“冲一冲”的最低门槛学校
+          var lowest = pools.slice().sort(byCutoffDesc)[pools.length - 1];
+          if (lowest && cutoffOf(lowest) <= st.score + 100) {
+            reachable = [lowest];
+          }
+        }
+        if (!reachable.length) return;
+        var count = 1 + Math.floor(rng() * Math.min(6, reachable.length));
+        if (reachable.length >= 2 && count < 2) count = 2;
+        var picks = stratified(rng, reachable, count);
+        // 关键约束：第一志愿学校最难，之后志愿的学校分数依次降低
+        picks.sort(byCutoffDesc);
         picks.forEach(function (p, idx) { addPref(st.id, batch, idx + 1, p.id); });
       });
     });

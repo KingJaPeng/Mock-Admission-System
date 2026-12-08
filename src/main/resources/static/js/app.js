@@ -459,7 +459,9 @@
       planEach: Number($('genPlanEach').value) || 20,
       withSelf: $('genSelfAdmission').checked,
       withQuota: $('genQuota').checked,
-      controlLine: Number($('paramL').value) || 492
+      controlLine: Number($('paramL').value) || 492,
+      firstTier: Number($('paramG1').value) || 700,
+      delta: Number($('paramDelta').value) || 40
     };
     var ds = Generator.generate(opts);
     var check = DB.validate(ds);

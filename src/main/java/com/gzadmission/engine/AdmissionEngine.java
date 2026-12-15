@@ -277,8 +277,10 @@ public final class AdmissionEngine {
                     status = "落选";
                     reason = "同批更靠前志愿已录取";
                 } else if (adm != null) {
+                    // 该志愿已实际处理但未录取：保留 skipMap 中的真实原因，
+                    // 不能因后续批次或后续志愿录取而覆盖。
                     status = "落选";
-                    reason = "已被其他志愿录取";
+                    reason = skipMap.getOrDefault(key, fallbackReason(st, plan, pr, p, qualMap, planState));
                 } else {
                     status = "落选";
                     reason = skipMap.getOrDefault(key, fallbackReason(st, plan, pr, p, qualMap, planState));
@@ -592,9 +594,15 @@ public final class AdmissionEngine {
         int count = tierCount(p);
         List<RunResult.TierLine> out = new ArrayList<>();
         for (int k = 1; k <= count; k++) {
-            int hi = p.G1() - (k - 1) * p.delta();
-            int lo = k == count ? p.L() : p.G1() - k * p.delta();
-            String label = k == 1 ? "第1梯度 ≥ " + hi : "第" + k + "梯度 [" + lo + ", " + hi + ")";
+            if (k == 1) {
+                out.add(new RunResult.TierLine(1, p.G1(), p.G1(), "第1梯度 ≥ " + p.G1()));
+                continue;
+            }
+            int lo = k == count
+                    ? Math.max(p.L(), p.G1() - (k - 1) * p.delta())
+                    : p.G1() - (k - 1) * p.delta();
+            int hi = p.G1() - (k - 2) * p.delta();
+            String label = "第" + k + "梯度[" + lo + ", " + hi + ")";
             out.add(new RunResult.TierLine(k, lo, hi, label));
         }
         return out;

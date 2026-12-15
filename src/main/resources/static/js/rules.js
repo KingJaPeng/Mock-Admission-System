@@ -26,13 +26,22 @@
     var count = Math.max(1, Math.ceil((p.G1 - p.L) / p.delta) + 1);
     var out = [];
     for (var k = 1; k <= count; k++) {
-      var hi = p.G1 - (k - 1) * p.delta;
-      var lo = k === count ? p.L : p.G1 - k * p.delta;
+      if (k === 1) {
+        out.push({
+          tier: 1,
+          min: p.G1,
+          max: p.G1,
+          label: '第1梯度 ≥ ' + p.G1
+        });
+        continue;
+      }
+      var lo = k === count ? Math.max(p.L, p.G1 - (k - 1) * p.delta) : p.G1 - (k - 1) * p.delta;
+      var hi = p.G1 - (k - 2) * p.delta;
       out.push({
         tier: k,
         min: lo,
         max: hi,
-        label: k === 1 ? '第1梯度 ≥ ' + hi : '第' + k + '梯度 [' + lo + ', ' + hi + ')'
+        label: '第' + k + '梯度[' + lo + ', ' + hi + ')'
       });
     }
     return out;

@@ -108,7 +108,7 @@ mvn test
 
 - `AdmissionEngineTest` 运行 13 个必测场景，全部通过才算成功。
 - 页面“预测试与验收”调用同一套服务端测试，展示每个场景的人工预期对照。
-- 完整测试与验收材料见 `docs/test-report.md`，缺陷记录见 `docs/issues/`。
+- 完整测试与验收材料见 `docs/test-report.md`（引擎层 47/47 通过），缺陷记录见 `docs/issues/`（D01、D02 已修复）。
 - 引擎层独立验收（无需 MySQL）：`powershell -ExecutionPolicy Bypass -File scripts/test/run-tests.ps1 -Mode engine`。
 
 ## 主要功能

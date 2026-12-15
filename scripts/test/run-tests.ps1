@@ -17,7 +17,7 @@
     注意：-Mode api 的 2 万数据步骤会调用 /api/dataset/generate 覆盖当前库基础数据，
           请先切换到独立测试库与端口（例如 DB_NAME=gz_admission_test、--server.port=8081）。
 
-    退出码：0 全部通过；1 存在未通过用例（D01/D02 为已知缺陷，加 -IgnoreKnownIssues 可忽略）。
+    退出码：0 全部通过；1 存在未通过用例（D01/D02 为历史缺陷记录，已修复；-IgnoreKnownIssues 保留用于历史回归）。
 #>
 param(
     [ValidateSet('api', 'engine')]

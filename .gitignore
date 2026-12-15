@@ -1,6 +1,7 @@
 target/
 *.log
 !reports/test/run-engine-20261215-143109.log
+!reports/test/run-engine-20261215-regression.log
 .test-build/
 .idea/
 .vscode/

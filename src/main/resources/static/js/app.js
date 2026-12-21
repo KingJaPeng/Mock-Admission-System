@@ -40,6 +40,14 @@
     return value === null || value === undefined ? fallback : value;
   }
 
+  /** 计划类别代码转为中文名称：self_admission=自主招生、quota_allocation=名额分配、unified=统招。 */
+  function categoryLabel(code) {
+    if (code === 'self_admission') return '自主招生';
+    if (code === 'quota_allocation') return '名额分配';
+    if (code === 'unified') return '统招';
+    return code || '—';
+  }
+
   var toastTimer = null;
   function toast(message, type) {
     var el = $('toast');
@@ -778,7 +786,7 @@
       var rows = '';
       schools.forEach(function (s) {
         r.planStats.filter(function (ps) { return ps.schoolId === s.id; }).forEach(function (ps) {
-          rows += '<tr><td>' + esc(s.name) + '</td><td>' + esc(ps.planId) + '</td><td class="num">' + ps.batch + '</td><td>' + ps.category +
+          rows += '<tr><td>' + esc(s.name) + '</td><td>' + esc(ps.planId) + '</td><td class="num">' + ps.batch + '</td><td>' + categoryLabel(ps.category) +
             '</td><td class="num">' + ps.effective + '</td><td class="num">' + ps.admitted + '</td><td class="num">' + ps.remaining +
             '</td><td class="num">' + (ps.minScore === null ? '无' : ps.minScore) + '</td><td>' +
             (ps.lastAdmitted ? esc(ps.lastAdmitted.studentId) + '（' + ps.lastAdmitted.score + ' 分，第 ' + ps.lastAdmitted.prefOrder + ' 志愿）' : '无') + '</td></tr>';
@@ -1087,7 +1095,7 @@
     DB.getFixture().then(function (bundle) {
       var ds = bundle.dataset;
       var planRows = ds.plans.map(function (pl) {
-        return '<tr><td>' + pl.id + '</td><td>' + pl.schoolId + '</td><td class="num">' + pl.batch + '</td><td>' + pl.category +
+        return '<tr><td>' + pl.id + '</td><td>' + pl.schoolId + '</td><td class="num">' + pl.batch + '</td><td>' + categoryLabel(pl.category) +
           '</td><td class="num">' + pl.initialQuota + '</td><td>' + (pl.quotaJuniorId || '—') + '</td></tr>';
       }).join('');
       var studentRows = ds.students.map(function (s) {

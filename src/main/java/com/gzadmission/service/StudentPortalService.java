@@ -106,15 +106,24 @@ public class StudentPortalService {
             throw ApiException.badRequest("该初中已存在学号 " + studentNo + "，请更换学号后重新注册");
         }
 
-        String studentId = "P" + UUID.randomUUID().toString().replace("-", "")
-                .substring(0, 16).toUpperCase();
-        try {
-            jdbc.update("INSERT INTO student_account (student_no, student_id, junior_school_id, "
-                            + "student_name, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                    studentNo, studentId, schoolId, name, passwordService.hash(password),
-                    LocalDateTime.now().toString());
-        } catch (DuplicateKeyException ex) {
-            throw ApiException.badRequest("该初中已存在学号 " + studentNo + "，请更换学号后重新注册");
+        String passwordHash = passwordService.hash(password);
+        String studentId = null;
+        for (int attempt = 0; attempt < 5 && studentId == null; attempt++) {
+            String candidate = nextStudentId();
+            try {
+                jdbc.update("INSERT INTO student_account (student_no, student_id, junior_school_id, "
+                                + "student_name, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                        studentNo, candidate, schoolId, name, passwordHash, LocalDateTime.now().toString());
+                studentId = candidate;
+            } catch (DuplicateKeyException ex) {
+                if (studentNoExists(schoolId, studentNo)) {
+                    throw ApiException.badRequest("该初中已存在学号 " + studentNo + "，请更换学号后重新注册");
+                }
+                // 并发生成内部编号时可能撞号，重新取号后再试
+            }
+        }
+        if (studentId == null) {
+            throw ApiException.badRequest("注册失败，请稍后重试");
         }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("ok", true);
@@ -122,7 +131,29 @@ public class StudentPortalService {
         result.put("studentNo", studentNo);
         result.put("studentName", name);
         result.put("juniorSchoolId", schoolId);
+        result.put("studentId", studentId);
         return result;
+    }
+
+    /** 与既有考生编号保持一致：取考生表与学生账号表中 S 编号的最大值 +1。 */
+    private String nextStudentId() {
+        Integer max = jdbc.queryForObject(
+                "SELECT COALESCE(MAX(n), 0) FROM ("
+                        + "SELECT CAST(SUBSTRING(student_id, 2) AS UNSIGNED) AS n FROM student "
+                        + "WHERE student_id REGEXP '^S[0-9]+$' "
+                        + "UNION ALL "
+                        + "SELECT CAST(SUBSTRING(student_id, 2) AS UNSIGNED) AS n FROM student_account "
+                        + "WHERE student_id REGEXP '^S[0-9]+$'"
+                        + ") t", Integer.class);
+        int next = (max == null ? 0 : max) + 1;
+        return String.format("S%05d", next);
+    }
+
+    private boolean studentNoExists(String schoolId, String studentNo) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM student_account WHERE junior_school_id = ? AND student_no = ?",
+                Integer.class, schoolId, studentNo);
+        return count != null && count > 0;
     }
 
     public Map<String, Object> login(LoginRequest request) {

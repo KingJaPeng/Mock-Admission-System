@@ -115,10 +115,12 @@
         <div class="panel-head">
           <h3>数据浏览与校验</h3>
           <div class="btn-row">
+            <span id="editAuthState" class="auth-state">未授权编辑</span>
+            <button class="btn btn-sm" id="btnEditAuth">编辑授权</button>
             <button class="btn btn-sm" id="btnValidateData">运行数据校验</button>
-            <button class="btn btn-sm" id="btnExportData">导出 JSON</button>
-            <button class="btn btn-sm" id="btnImportData">导入 JSON</button>
-            <input type="file" id="fileImport" accept="application/json,.json" hidden>
+            <button class="btn btn-sm" id="btnExportData">导出 Excel</button>
+            <button class="btn btn-sm" id="btnImportData">导入 Excel</button>
+            <input type="file" id="fileImport" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden>
           </div>
         </div>
         <div class="tabs-sub" id="dataSubTabs">
@@ -141,7 +143,7 @@
             <button class="btn btn-sm" id="btnDeleteRecord">删除当前记录</button>
           </div>
         </div>
-        <p class="hint" id="editHint">在上方表格点击"编辑"载入记录；保存与删除会立即写入 MySQL，并重新执行服务端校验。</p>
+        <p class="hint" id="editHint">在上方表格点击"编辑"载入记录；首次编辑需输入姓名和数据库密码，保存与删除会立即写入 MySQL，并重新执行服务端校验。</p>
         <div class="form-row" id="editFields"></div>
       </div>
     </section>
@@ -301,6 +303,23 @@
     </section>
 
   </main>
+</div>
+
+<!-- 编辑授权弹窗 -->
+<div class="modal-mask" id="editAuthMask" hidden>
+  <div class="modal-card">
+    <h3>编辑授权</h3>
+    <p class="hint">修改基础数据、导入 Excel 或生成数据前，需要填写姓名和数据库密码。密码只用于本次校验，不会保存到浏览器。</p>
+    <div class="form-row">
+      <label>姓名 <input type="text" id="editAuthName" maxlength="50" placeholder="请输入姓名" autocomplete="name"></label>
+      <label>数据库密码 <input type="password" id="editAuthPassword" placeholder="请输入 MySQL 密码" autocomplete="current-password"></label>
+    </div>
+    <div class="auth-error" id="editAuthError"></div>
+    <div class="btn-row" style="justify-content:flex-end">
+      <button class="btn" id="btnEditAuthCancel">取消</button>
+      <button class="btn btn-primary" id="btnEditAuthSubmit">确认授权</button>
+    </div>
+  </div>
 </div>
 
 <!-- 规则速查抽屉 -->

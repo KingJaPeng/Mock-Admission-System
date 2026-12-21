@@ -6,28 +6,58 @@
   'use strict';
 
   var cache = null;
+  var editToken = null;
   var BATCH_MAX_PREF = { 1: 1, 2: 3, 3: 6, 4: 6 };
   var CATEGORY_BY_BATCH = { 1: 'self_admission', 2: 'quota_allocation', 3: 'unified', 4: 'unified' };
 
+  function handleResponse(res) {
+    return res.text().then(function (text) {
+      var data = null;
+      if (text) {
+        try { data = JSON.parse(text); } catch (e) { data = text; }
+      }
+      if (!res.ok) {
+        var message = data && data.message ? data.message : ('HTTP ' + res.status);
+        var error = new Error(message);
+        error.status = res.status;
+        throw error;
+      }
+      return data;
+    });
+  }
+
   function request(method, url, body) {
     var options = { method: method, headers: {} };
+    if (editToken) options.headers['X-Edit-Token'] = editToken;
     if (body !== undefined) {
       options.headers['Content-Type'] = 'application/json';
       options.body = JSON.stringify(body);
     }
-    return fetch(url, options).then(function (res) {
-      return res.text().then(function (text) {
-        var data = null;
-        if (text) {
-          try { data = JSON.parse(text); } catch (e) { data = text; }
-        }
-        if (!res.ok) {
-          var message = data && data.message ? data.message : ('HTTP ' + res.status);
-          throw new Error(message);
-        }
-        return data;
-      });
+    return fetch(url, options).then(handleResponse);
+  }
+
+  function loginEdit(name, password) {
+    return request('POST', '/api/auth/edit', { name: name, password: password }).then(function (data) {
+      editToken = data.token;
+      return data;
     });
+  }
+
+  function setEditToken(token) {
+    editToken = token || null;
+  }
+
+  function clearEditToken() {
+    editToken = null;
+  }
+
+  function importExcel(file) {
+    var form = new FormData();
+    form.append('file', file);
+    var headers = {};
+    if (editToken) headers['X-Edit-Token'] = editToken;
+    return fetch('/api/dataset/import.xlsx', { method: 'POST', headers: headers, body: form })
+      .then(handleResponse);
   }
 
   function getDataset() {
@@ -279,20 +309,6 @@
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
   }
 
-  function exportJson(dataset) {
-    return JSON.stringify(dataset, null, 2);
-  }
-
-  function importJson(text) {
-    var data = JSON.parse(text);
-    if (!data || typeof data !== 'object') throw new Error('JSON 结构不正确');
-    ['juniors', 'seniors', 'students', 'plans', 'qualifications', 'preferences'].forEach(function (k) {
-      if (!Array.isArray(data[k])) data[k] = [];
-    });
-    if (!data.meta) data.meta = { year: 2026 };
-    return data;
-  }
-
   global.DB = {
     load: load,
     setCache: setCache,
@@ -309,11 +325,13 @@
     getFixture: getFixture,
     getHealth: getHealth,
     validateRemote: validateRemote,
+    loginEdit: loginEdit,
+    setEditToken: setEditToken,
+    clearEditToken: clearEditToken,
+    importExcel: importExcel,
     validate: validate,
     dataVersion: dataVersion,
     schoolIndex: schoolIndex,
-    planIndex: planIndex,
-    exportJson: exportJson,
-    importJson: importJson
+    planIndex: planIndex
   };
 })(typeof window !== 'undefined' ? window : globalThis);

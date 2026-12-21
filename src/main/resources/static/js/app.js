@@ -12,7 +12,9 @@
     batchProgress: 0,
     sub: 'school',
     sessionResults: [],
-    statsRunId: null
+    statsRunId: null,
+    editToken: null,
+    editName: ''
   };
 
   function params() {
@@ -46,6 +48,104 @@
     el.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.hidden = true; }, 3200);
+  }
+
+  // ---------------- 编辑授权 ----------------
+  var authPromise = null;
+  var authResolve = null;
+  var authReject = null;
+
+  function updateEditAuthState() {
+    var el = $('editAuthState');
+    var btn = $('btnEditAuth');
+    if (!el) return;
+    if (App.editToken) {
+      el.textContent = '编辑已授权：' + App.editName;
+      el.className = 'auth-state ok';
+      if (btn) btn.textContent = '重新授权';
+    } else {
+      el.textContent = '未授权编辑';
+      el.className = 'auth-state';
+      if (btn) btn.textContent = '编辑授权';
+    }
+  }
+
+  function clearEditAuth() {
+    App.editToken = null;
+    App.editName = '';
+    DB.clearEditToken();
+    updateEditAuthState();
+  }
+
+  function resetAuthPromise() {
+    authPromise = null;
+    authResolve = null;
+    authReject = null;
+  }
+
+  function ensureEditAuth() {
+    if (App.editToken) return Promise.resolve();
+    if (authPromise) return authPromise;
+    $('editAuthError').textContent = '';
+    $('editAuthPassword').value = '';
+    $('editAuthMask').hidden = false;
+    authPromise = new Promise(function (resolve, reject) {
+      authResolve = resolve;
+      authReject = reject;
+    });
+    setTimeout(function () { $('editAuthName').focus(); }, 0);
+    return authPromise;
+  }
+
+  function closeEditAuth() {
+    $('editAuthMask').hidden = true;
+  }
+
+  function resolveEditAuth() {
+    var resolve = authResolve;
+    resetAuthPromise();
+    closeEditAuth();
+    if (resolve) resolve();
+  }
+
+  function rejectEditAuth() {
+    var reject = authReject;
+    resetAuthPromise();
+    closeEditAuth();
+    if (reject) reject(new Error('cancel'));
+  }
+
+  function submitEditAuth() {
+    var name = $('editAuthName').value.trim();
+    var password = $('editAuthPassword').value;
+    var error = $('editAuthError');
+    if (!name) {
+      error.textContent = '请输入姓名';
+      $('editAuthName').focus();
+      return;
+    }
+    var btn = $('btnEditAuthSubmit');
+    btn.disabled = true;
+    error.textContent = '';
+    DB.loginEdit(name, password).then(function (data) {
+      App.editToken = data.token;
+      App.editName = data.name;
+      DB.setEditToken(data.token);
+      updateEditAuthState();
+      toast('编辑已授权：' + data.name, 'ok');
+      resolveEditAuth();
+    }).catch(function (e) {
+      error.textContent = e.message || '授权失败';
+      $('editAuthPassword').select();
+    }).then(function () {
+      btn.disabled = false;
+    });
+  }
+
+  function withEditAuth(action) {
+    ensureEditAuth().then(action).catch(function (e) {
+      if (e && e.message !== 'cancel') toast(e.message || '操作失败', 'err');
+    });
   }
 
   // ---------------- 标签页 ----------------
@@ -85,7 +185,12 @@
       refreshDatasetViews();
       if (message) toast(message, 'ok');
     }).catch(function (e) {
-      toast('保存失败：' + e.message, 'err');
+      if (e.status === 401) {
+        clearEditAuth();
+        toast('编辑授权已过期，请重新输入姓名和数据库密码', 'err');
+      } else {
+        toast('保存失败：' + e.message, 'err');
+      }
       DB.getDataset().then(function (ds) {
         App.dataset = ds;
         DB.setCache(ds);
@@ -1135,16 +1240,34 @@
     $('btnCloseDrawer').addEventListener('click', closeDrawer);
     $('drawerMask').addEventListener('click', closeDrawer);
 
+    $('btnEditAuth').addEventListener('click', function () {
+      clearEditAuth();
+      ensureEditAuth().catch(function () { /* 用户取消 */ });
+    });
+    $('btnEditAuthSubmit').addEventListener('click', submitEditAuth);
+    $('btnEditAuthCancel').addEventListener('click', rejectEditAuth);
+    $('editAuthPassword').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') submitEditAuth();
+    });
+    $('editAuthName').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') $('editAuthPassword').focus();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !$('editAuthMask').hidden) rejectEditAuth();
+    });
+
     $('btnLoadSmall').addEventListener('click', function () {
-      DB.getFixture().then(function (bundle) {
-        applyDataset(bundle.dataset, '已载入预测试小数据集（L=600，G₁=700，Δ=40）');
-        $('paramL').value = bundle.params.L;
-        $('paramG1').value = bundle.params.G1;
-        $('paramDelta').value = bundle.params.delta;
-        renderTierPreview();
-        switchTab('test');
-      }).catch(function (e) {
-        toast('载入小数据集失败：' + e.message, 'err');
+      withEditAuth(function () {
+        return DB.getFixture().then(function (bundle) {
+          applyDataset(bundle.dataset, '已载入预测试小数据集（L=600，G₁=700，Δ=40）');
+          $('paramL').value = bundle.params.L;
+          $('paramG1').value = bundle.params.G1;
+          $('paramDelta').value = bundle.params.delta;
+          renderTierPreview();
+          switchTab('test');
+        }).catch(function (e) {
+          toast('载入小数据集失败：' + e.message, 'err');
+        });
       });
     });
     $('btnRunTestsHome').addEventListener('click', function () {
@@ -1154,7 +1277,9 @@
     $('btnGoGen').addEventListener('click', function () { switchTab('data'); });
     $('btnGoRun').addEventListener('click', function () { switchTab('run'); });
 
-    $('btnGenerate').addEventListener('click', generateData);
+    $('btnGenerate').addEventListener('click', function () {
+      withEditAuth(generateData);
+    });
     $('btnValidateData').addEventListener('click', function () {
       var ds = currentDataset();
       if (!ds) { toast('请先载入或生成数据', 'err'); return; }
@@ -1165,26 +1290,37 @@
     $('btnExportData').addEventListener('click', function () {
       var ds = currentDataset();
       if (!ds) { toast('没有可导出的数据', 'err'); return; }
-      download('admission-data-' + DB.dataVersion(ds) + '.json', DB.exportJson(ds), 'application/json;charset=utf-8');
-      toast('数据已导出', 'ok');
+      var a = document.createElement('a');
+      a.href = '/api/dataset/export.xlsx';
+      a.download = 'admission-data-' + DB.dataVersion(ds) + '.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      toast('正在导出 Excel…', 'ok');
     });
-    $('btnImportData').addEventListener('click', function () { $('fileImport').click(); });
+    $('btnImportData').addEventListener('click', function () {
+      ensureEditAuth().then(function () {
+        $('fileImport').click();
+      }).catch(function () { /* 用户取消 */ });
+    });
     $('fileImport').addEventListener('change', function () {
       var file = this.files && this.files[0];
+      this.value = '';
       if (!file) return;
-      var reader = new FileReader();
-      reader.onload = function () {
-        try {
-          var ds = DB.importJson(String(reader.result));
-          applyDataset(ds, '数据导入成功');
+      ensureEditAuth().then(function () {
+        return DB.importExcel(file);
+      }).then(function (summary) {
+        return DB.getDataset().then(function (ds) {
+          applyDataset(ds, 'Excel 导入成功：' + summary.studentCount + ' 名考生、'
+            + summary.planCount + ' 条计划（操作人 ' + summary.operator + '）', { skipSave: true });
           var report = DB.validate(ds);
           renderValidation(report);
-        } catch (e) {
-          toast('导入失败：' + e.message, 'err');
-        }
-      };
-      reader.readAsText(file, 'utf-8');
-      this.value = '';
+        });
+      }).catch(function (e) {
+        if (e && e.message === 'cancel') return;
+        if (e && e.status === 401) clearEditAuth();
+        toast('导入失败：' + e.message, 'err');
+      });
     });
 
     var subs = document.querySelectorAll('#dataSubTabs .sub');
@@ -1205,9 +1341,12 @@
       var sub = btn.getAttribute('data-edit-sub') || btn.getAttribute('data-del-sub');
       var kind = btn.getAttribute('data-edit-kind') || btn.getAttribute('data-del-kind') || '';
       var index = Number(btn.getAttribute('data-edit-index') || btn.getAttribute('data-del-index'));
-      editState = { sub: sub, kind: kind, index: index, isNew: false };
-      renderEditFields();
-      if (btn.getAttribute('data-del-sub')) deleteRecord();
+      var remove = !!btn.getAttribute('data-del-sub');
+      withEditAuth(function () {
+        editState = { sub: sub, kind: kind, index: index, isNew: false };
+        renderEditFields();
+        if (remove) deleteRecord();
+      });
     });
 
     $('historyTable').addEventListener('click', function (e) {
@@ -1215,11 +1354,17 @@
       if (btn) showRunDetail(btn.getAttribute('data-view-run'));
     });
     $('btnNewRecord').addEventListener('click', function () {
-      editState = { sub: App.sub, kind: App.sub === 'school' ? 'senior' : '', index: -1, isNew: true };
-      renderEditFields();
+      withEditAuth(function () {
+        editState = { sub: App.sub, kind: App.sub === 'school' ? 'senior' : '', index: -1, isNew: true };
+        renderEditFields();
+      });
     });
-    $('btnSaveRecord').addEventListener('click', saveRecord);
-    $('btnDeleteRecord').addEventListener('click', deleteRecord);
+    $('btnSaveRecord').addEventListener('click', function () {
+      withEditAuth(saveRecord);
+    });
+    $('btnDeleteRecord').addEventListener('click', function () {
+      withEditAuth(deleteRecord);
+    });
 
     ['paramYear', 'paramL', 'paramG1', 'paramDelta'].forEach(function (id) {
       $(id).addEventListener('input', renderTierPreview);
@@ -1287,6 +1432,7 @@
 
   function init() {
     bindEvents();
+    updateEditAuthState();
     renderAbout();
     renderTierPreview();
     renderEditFields();

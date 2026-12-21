@@ -4,9 +4,14 @@ import com.gzadmission.engine.RunResult;
 import com.gzadmission.model.Dataset;
 import com.gzadmission.repo.DatasetRepository;
 import com.gzadmission.service.DatasetGenerator;
+import com.gzadmission.service.EditAuthService;
+import com.gzadmission.service.ExcelDataService;
 import com.gzadmission.service.RunService;
 import com.gzadmission.service.SelfTestService;
 import com.gzadmission.service.ValidationService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,8 +20,11 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,22 +34,38 @@ import java.util.Map;
 @RequestMapping("/api")
 public class ApiController {
 
+    private static final Logger log = LoggerFactory.getLogger(ApiController.class);
+    private static final String EDIT_TOKEN_HEADER = "X-Edit-Token";
+    private static final MediaType XLSX = MediaType.parseMediaType(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+
     private final DatasetRepository repository;
     private final ValidationService validationService;
     private final RunService runService;
     private final SelfTestService selfTestService;
     private final DatasetGenerator generator;
     private final JdbcTemplate jdbc;
+    private final EditAuthService editAuthService;
+    private final ExcelDataService excelDataService;
 
     public ApiController(DatasetRepository repository, ValidationService validationService,
                          RunService runService, SelfTestService selfTestService,
-                         DatasetGenerator generator, JdbcTemplate jdbc) {
+                         DatasetGenerator generator, JdbcTemplate jdbc,
+                         EditAuthService editAuthService, ExcelDataService excelDataService) {
         this.repository = repository;
         this.validationService = validationService;
         this.runService = runService;
         this.selfTestService = selfTestService;
         this.generator = generator;
         this.jdbc = jdbc;
+        this.editAuthService = editAuthService;
+        this.excelDataService = excelDataService;
+    }
+
+    /** 编辑授权：姓名 + 当前数据库密码，返回 30 分钟有效的短期令牌。 */
+    @PostMapping("/auth/edit")
+    public Map<String, Object> editAuth(@RequestBody EditAuthRequest request) {
+        return editAuthService.login(request.name(), request.password());
     }
 
     @GetMapping("/dataset")
@@ -50,18 +74,26 @@ public class ApiController {
     }
 
     @PutMapping("/dataset")
-    public Dataset saveDataset(@RequestBody Dataset dataset) {
+    public Dataset saveDataset(@RequestBody Dataset dataset,
+                               @RequestHeader(value = EDIT_TOKEN_HEADER, required = false) String token) {
+        EditAuthService.Session session = editAuthService.require(token);
         Map<String, Object> report = validationService.validate(dataset);
         if (!Boolean.TRUE.equals(report.get("ok"))) {
             throw ApiException.badRequest(errorText(report));
         }
         repository.replaceAll(dataset);
+        log.info("保存基础数据：操作人={}，考生={}，计划={}，志愿={}",
+                session.name(), dataset.students().size(), dataset.plans().size(),
+                dataset.preferences().size());
         return repository.load();
     }
 
     /** 服务端生成大规模模拟数据，返回摘要而不是全量数据。 */
     @PostMapping("/dataset/generate")
-    public DatasetGenerator.Summary generate(@RequestBody(required = false) GenerateRequest request) {
+    public DatasetGenerator.Summary generate(
+            @RequestBody(required = false) GenerateRequest request,
+            @RequestHeader(value = EDIT_TOKEN_HEADER, required = false) String token) {
+        EditAuthService.Session session = editAuthService.require(token);
         GenerateRequest req = request == null ? new GenerateRequest() : request;
         DatasetGenerator.Options options = new DatasetGenerator.Options(
                 value(req.year(), 2026),
@@ -78,9 +110,46 @@ public class ApiController {
         long start = System.currentTimeMillis();
         Dataset dataset = generator.generate(options);
         repository.replaceAll(dataset);
+        log.info("生成模拟数据：操作人={}，种子={}，考生={}",
+                session.name(), options.seed(), dataset.students().size());
         int planEach = dataset.seniors().isEmpty() || dataset.seniors().get(0).totalPlan() == null
                 ? 0 : dataset.seniors().get(0).totalPlan();
         return generator.summarize(dataset, planEach, System.currentTimeMillis() - start);
+    }
+
+    /** 导出当前基础数据为 Excel，多工作表结构，可再次导入。 */
+    @GetMapping("/dataset/export.xlsx")
+    public ResponseEntity<byte[]> exportExcel() {
+        Dataset dataset = repository.load();
+        byte[] body = excelDataService.export(dataset);
+        String version = dataset.meta() == null || dataset.meta().version() == null
+                ? "current" : dataset.meta().version();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"admission-data-" + version + ".xlsx\"")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .contentType(XLSX)
+                .body(body);
+    }
+
+    /** 导入 Excel 并整体替换基础数据；导入前同样要求姓名和数据库密码授权。 */
+    @PostMapping(value = "/dataset/import.xlsx", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Map<String, Object> importExcel(
+            @RequestParam("file") MultipartFile file,
+            @RequestHeader(value = EDIT_TOKEN_HEADER, required = false) String token) {
+        EditAuthService.Session session = editAuthService.require(token);
+        Dataset dataset = excelDataService.read(file);
+        Map<String, Object> report = validationService.validate(dataset);
+        if (!Boolean.TRUE.equals(report.get("ok"))) {
+            throw ApiException.badRequest(errorText(report));
+        }
+        repository.replaceAll(dataset);
+        log.info("导入 Excel：操作人={}，考生={}，计划={}，志愿={}",
+                session.name(), dataset.students().size(), dataset.plans().size(),
+                dataset.preferences().size());
+        Map<String, Object> summary = excelDataService.summary(dataset);
+        summary.put("operator", session.name());
+        return summary;
     }
 
     @PostMapping("/dataset/validate")
@@ -184,5 +253,8 @@ public class ApiController {
     }
 
     public record PreviewRequest(Dataset dataset, RunResult.Params params, Integer maxBatch) {
+    }
+
+    public record EditAuthRequest(String name, String password) {
     }
 }

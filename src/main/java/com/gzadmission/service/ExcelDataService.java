@@ -112,7 +112,7 @@ public class ExcelDataService {
                     readPreferences(requireSheet(workbook, SHEET_PREF), formatter, evaluator);
             int year = readYear(workbook, formatter, evaluator, plans);
             return new Dataset(
-                    new Dataset.Meta(year, null, "excel", LocalDateTime.now().format(TIME_FORMAT), null),
+                    new Dataset.Meta(year, null, "excel", LocalDateTime.now().format(TIME_FORMAT), null, null),
                     juniors, seniors, students, plans, qualifications, preferences);
         } catch (ApiException e) {
             throw e;

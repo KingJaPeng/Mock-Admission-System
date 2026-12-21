@@ -122,7 +122,7 @@ mvn test
 - **结果查询**：按考生、高中、初中、批次、招生计划查询；未录取原因可解释；运行历史可查看该次录取名单、投档日志与结转流水。
 - **统计输出**：计划数、录取人数、完成率、未录取人数、分数分布、各计划最低录取分与末位考生，支持 CSV 导出。
 - **滑档案例**：两个高分滑档案例，仅调整高分考生志愿后重新投档并对照结果。
-- **运行快照**：每次运行保存规则参数、数据版本与完整 JSON 数据快照到 `simulation_run`。
+- **运行快照**：每次运行保存规则参数、数据版本、最后编辑人（`meta.editedBy` 与 `simulation_run.edited_by`）和完整 JSON 数据快照到 `simulation_run`。
 
 ## 核心规则
 
@@ -139,12 +139,18 @@ mvn test
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/dataset` | 读取完整数据集 |
-| PUT | `/api/dataset` | 校验并整体替换基础数据（单条增删改也走此接口） |
+| PUT | `/api/dataset` | 校验并整体替换基础数据（需 `X-Edit-Token`） |
 | POST | `/api/dataset/validate` | 校验传入或当前数据集 |
+| POST | `/api/dataset/generate` | 服务端生成模拟数据（需 `X-Edit-Token`） |
+| GET | `/api/dataset/export.xlsx` | 导出基础数据为 Excel 六工作表 |
+| POST | `/api/dataset/import.xlsx` | 导入 Excel 并整体替换基础数据（需 `X-Edit-Token`） |
+| POST | `/api/auth/edit` | 姓名 + 数据库密码换取 30 分钟编辑令牌 |
 | POST | `/api/runs` | 运行投档并保存快照与结果 |
 | POST | `/api/runs/preview` | 对传入数据集试算，不写运行历史（案例对照用） |
 | GET | `/api/runs` | 运行历史摘要 |
 | GET | `/api/runs/{runId}` | 指定运行的录取名单、投档日志与结转流水 |
+| GET | `/api/runs/{runId}/status` | 异步运行状态 |
+| GET | `/api/runs/{runId}/result` | 异步运行完成后的完整结果 |
 | GET | `/api/tests` | 13 个预测试场景结果 |
 | GET | `/api/tests/fixture` | 小数据集与人工预期 |
 | GET | `/api/health` | 服务与数据库健康检查 |

@@ -94,6 +94,16 @@ CREATE TABLE IF NOT EXISTS preference (
     CONSTRAINT ck_pref_order CHECK (pref_order BETWEEN 1 AND 6)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '志愿';
 
+-- ---------- 5b. 数据集元信息（最后编辑人） ----------
+CREATE TABLE IF NOT EXISTS dataset_meta (
+    id             TINYINT     NOT NULL,
+    last_edited_by VARCHAR(50) NULL COMMENT '最后编辑基础数据的姓名',
+    last_edited_at VARCHAR(32) NULL COMMENT '最后编辑时间',
+    PRIMARY KEY (id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '数据集元信息';
+
+INSERT IGNORE INTO dataset_meta (id) VALUES (1);
+
 -- ---------- 6. 模拟运行（含输入快照，保证已完成运行的输入可追溯） ----------
 CREATE TABLE IF NOT EXISTS simulation_run (
     run_id            VARCHAR(64) NOT NULL,
@@ -104,6 +114,7 @@ CREATE TABLE IF NOT EXISTS simulation_run (
     first_tier_G1     INT         NOT NULL,
     tier_gap_delta    INT         NOT NULL,
     data_version      VARCHAR(64) NOT NULL COMMENT '输入数据快照版本',
+    edited_by         VARCHAR(50) NULL COMMENT '最后一次编辑基础数据的姓名',
     rule_snapshot     LONGTEXT    NOT NULL COMMENT 'JSON：运行时规则参数',
     dataset_snapshot  LONGTEXT    NOT NULL COMMENT '基线：GZIP+Base64 的 JSON 基础数据完整快照',
     result_snapshot   LONGTEXT    NULL COMMENT '运行完成后：GZIP+Base64 的完整 RunResult JSON',

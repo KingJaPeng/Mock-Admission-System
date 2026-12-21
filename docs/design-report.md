@@ -122,6 +122,11 @@ erDiagram
         int pref_order
         varchar target_plan_id FK
     }
+    DATASET_META {
+        tinyint id PK
+        varchar last_edited_by
+        varchar last_edited_at
+    }
     SIMULATION_RUN {
         varchar run_id PK
         int run_seq
@@ -131,6 +136,7 @@ erDiagram
         int first_tier_G1
         int tier_gap_delta
         varchar data_version
+        varchar edited_by
         longtext rule_snapshot
         longtext dataset_snapshot
         int max_batch
@@ -183,7 +189,8 @@ erDiagram
 | `admission_plan` | 自招、名额分配、统招计划 | `(year, school_id, batch, quota_junior_id)` 唯一；名额分配子计划绑定生源初中 |
 | `self_admission_qualification` | 自招资格与考核排名 | `(year, student_id, school_id)` 唯一；同校考核排名唯一 |
 | `preference` | 志愿 | `(year, student_id, batch, pref_order)` 唯一；同一考生不可重复填同一计划 |
-| `simulation_run` | 运行快照 | 保存规则参数、数据版本与完整数据集 JSON，保证已完成运行可追溯 |
+| `dataset_meta` | 数据集元信息 | 单行记录最后编辑人 `last_edited_by` 与编辑时间，供运行快照追溯 |
+| `simulation_run` | 运行快照 | 保存规则参数、数据版本、最后编辑人与完整数据集 JSON，保证已完成运行可追溯 |
 | `admission_result` | 录取明细 | `UNIQUE(run_id, student_id)` 实现硬约束①；`placement_order` 用于确定末位考生 |
 | `placement_log` | 投档日志 | 记录批次、志愿序号、admit/skip、理由与操作前后余额 |
 | `transfer_log` | 结转流水 | 记录来源计划、目标计划、名额与结转序号 |
@@ -262,7 +269,7 @@ for batch in [1, 2, 3, 4]:
 | 统计输出 | 汇总卡片、分数分布、分计划最低分与末位考生、CSV 导出 |
 | 滑档案例对照 | 调整志愿前后两次投档并排对照 |
 | 预测试与验收 | 13 个场景结果、小数据集与人工预期 |
-| 运行历史与快照 | 服务端保存的运行摘要、数据版本、批次与违规数；可查看该次录取名单、投档日志与结转流水 |
+| 运行历史与快照 | 服务端保存的运行摘要、数据版本、最后编辑人、批次与违规数；可查看该次录取名单、投档日志与结转流水 |
 
 基础数据的所有写操作（单条新增/修改/删除、Excel 导入、服务端生成）都需要先输入姓名和当前数据库密码。后端校验通过后发放 30 分钟有效的短期令牌，写接口要求 `X-Edit-Token`；密码只在请求内存中校验，不写入浏览器存储或服务端日志。
 

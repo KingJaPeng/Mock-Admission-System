@@ -27,6 +27,8 @@ public class SchemaMigration {
         ensureColumn("placement_log", "pref_order", "INT NULL COMMENT '志愿序号'");
         ensureColumn("simulation_run", "result_snapshot",
                 "LONGTEXT NULL COMMENT '运行完成后：GZIP+Base64 的完整 RunResult JSON'");
+        ensureColumn("simulation_run", "edited_by",
+                "VARCHAR(50) NULL COMMENT '最后一次编辑基础数据的姓名'");
         // 服务重启后，遗留的 running 记录不会再有后台线程完成，标记为 failed。
         jdbc.update("UPDATE simulation_run SET status = 'failed' WHERE status = 'running'");
     }

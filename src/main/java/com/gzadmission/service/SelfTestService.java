@@ -537,7 +537,7 @@ public class SelfTestService {
         }
 
         Dataset build() {
-            return new Dataset(new Dataset.Meta(2026, null, "test", null, null),
+            return new Dataset(new Dataset.Meta(2026, null, "test", null, null, null),
                     juniors, seniors, students, plans, quals, prefs);
         }
     }

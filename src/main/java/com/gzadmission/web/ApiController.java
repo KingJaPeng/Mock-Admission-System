@@ -77,14 +77,15 @@ public class ApiController {
     public Dataset saveDataset(@RequestBody Dataset dataset,
                                @RequestHeader(value = EDIT_TOKEN_HEADER, required = false) String token) {
         EditAuthService.Session session = editAuthService.require(token);
-        Map<String, Object> report = validationService.validate(dataset);
+        Dataset edited = withEditor(dataset, session.name());
+        Map<String, Object> report = validationService.validate(edited);
         if (!Boolean.TRUE.equals(report.get("ok"))) {
             throw ApiException.badRequest(errorText(report));
         }
-        repository.replaceAll(dataset);
+        repository.replaceAll(edited);
         log.info("保存基础数据：操作人={}，考生={}，计划={}，志愿={}",
-                session.name(), dataset.students().size(), dataset.plans().size(),
-                dataset.preferences().size());
+                session.name(), edited.students().size(), edited.plans().size(),
+                edited.preferences().size());
         return repository.load();
     }
 
@@ -108,7 +109,7 @@ public class ApiController {
                 value(req.firstTier(), 712),
                 value(req.delta(), 40));
         long start = System.currentTimeMillis();
-        Dataset dataset = generator.generate(options);
+        Dataset dataset = withEditor(generator.generate(options), session.name());
         repository.replaceAll(dataset);
         log.info("生成模拟数据：操作人={}，种子={}，考生={}",
                 session.name(), options.seed(), dataset.students().size());
@@ -138,7 +139,7 @@ public class ApiController {
             @RequestParam("file") MultipartFile file,
             @RequestHeader(value = EDIT_TOKEN_HEADER, required = false) String token) {
         EditAuthService.Session session = editAuthService.require(token);
-        Dataset dataset = excelDataService.read(file);
+        Dataset dataset = withEditor(excelDataService.read(file), session.name());
         Map<String, Object> report = validationService.validate(dataset);
         if (!Boolean.TRUE.equals(report.get("ok"))) {
             throw ApiException.badRequest(errorText(report));
@@ -238,6 +239,20 @@ public class ApiController {
 
     private static int value(Integer value, int fallback) {
         return value == null ? fallback : value;
+    }
+
+    /** 将授权姓名写入数据集元信息，随 dataset_snapshot 一起保存。 */
+    private static Dataset withEditor(Dataset dataset, String editor) {
+        Dataset.Meta meta = dataset.meta();
+        Dataset.Meta updated = new Dataset.Meta(
+                meta == null ? null : meta.year(),
+                meta == null ? null : meta.seed(),
+                meta == null ? null : meta.source(),
+                meta == null ? null : meta.createdAt(),
+                meta == null ? null : meta.version(),
+                editor);
+        return new Dataset(updated, dataset.juniors(), dataset.seniors(), dataset.students(),
+                dataset.plans(), dataset.qualifications(), dataset.preferences());
     }
 
     public record GenerateRequest(Long seed, Integer year, Integer juniorCount, Integer seniorCount,

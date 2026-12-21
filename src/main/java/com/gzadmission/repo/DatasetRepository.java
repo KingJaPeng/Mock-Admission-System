@@ -73,12 +73,15 @@ public class DatasetRepository {
                         rs.getString("target_plan_id")));
 
         Integer year = jdbc.queryForObject("SELECT MAX(year) FROM admission_plan", Integer.class);
+        List<String> editors = jdbc.query("SELECT last_edited_by FROM dataset_meta WHERE id = 1",
+                (rs, i) -> rs.getString(1));
+        String editedBy = editors.isEmpty() ? null : editors.get(0);
         Dataset base = new Dataset(
                 new Dataset.Meta(year == null ? LocalDate.now().getYear() : year, null, "mysql",
-                        LocalDateTime.now().toString(), null),
+                        LocalDateTime.now().toString(), null, editedBy),
                 juniors, seniors, students, plans, quals, preferences);
         return new Dataset(new Dataset.Meta(base.meta().year(), null, "mysql",
-                base.meta().createdAt(), DatasetVersion.of(base)),
+                base.meta().createdAt(), DatasetVersion.of(base), editedBy),
                 juniors, seniors, students, plans, quals, preferences);
     }
 
@@ -137,15 +140,25 @@ public class DatasetRepository {
         }
         batchInsert("INSERT INTO preference (pref_id, year, student_id, batch, pref_order, "
                 + "target_plan_id) VALUES (?, ?, ?, ?, ?, ?)", prefRows);
+
+        String editedBy = dataset.meta() == null ? null : dataset.meta().editedBy();
+        if (editedBy != null && !editedBy.isBlank()) {
+            jdbc.update("INSERT INTO dataset_meta (id, last_edited_by, last_edited_at) VALUES (1, ?, ?) "
+                            + "ON DUPLICATE KEY UPDATE last_edited_by = VALUES(last_edited_by), "
+                            + "last_edited_at = VALUES(last_edited_at)",
+                    editedBy, LocalDateTime.now().toString());
+        }
     }
 
     /** 异步运行：先落 running 记录，再在后台执行投档。 */
     public void insertRunningRun(String runId, RunResult.Params params, int maxBatch, Dataset dataset) {
         jdbc.update("INSERT INTO simulation_run (run_id, created_at, year, control_line_L, first_tier_G1, "
-                        + "tier_gap_delta, data_version, rule_snapshot, dataset_snapshot, max_batch, status) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running')",
+                        + "tier_gap_delta, data_version, edited_by, rule_snapshot, dataset_snapshot, max_batch, status) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running')",
                 runId, LocalDateTime.now().toString(), params.year(), params.L(), params.G1(),
-                params.delta(), DatasetVersion.of(dataset), json(params), compressJson(dataset), maxBatch);
+                params.delta(), DatasetVersion.of(dataset),
+                dataset.meta() == null ? null : dataset.meta().editedBy(),
+                json(params), compressJson(dataset), maxBatch);
     }
 
     @Transactional
@@ -225,7 +238,7 @@ public class DatasetRepository {
 
     public List<Map<String, Object>> listRuns() {
         return jdbc.query("SELECT run_id, created_at, year, control_line_L, first_tier_G1, tier_gap_delta, "
-                        + "data_version, max_batch, student_count, admitted_count, effective_total, "
+                        + "data_version, edited_by, max_batch, student_count, admitted_count, effective_total, "
                         + "admitted_total, violations, status FROM simulation_run "
                         + "ORDER BY run_seq DESC LIMIT 50",
                 (rs, i) -> {
@@ -241,6 +254,7 @@ public class DatasetRepository {
                             "G1", rs.getInt("first_tier_G1"),
                             "delta", rs.getInt("tier_gap_delta")));
                     row.put("dataVersion", rs.getString("data_version"));
+                    row.put("editedBy", rs.getString("edited_by"));
                     row.put("maxBatch", rs.getInt("max_batch"));
                     row.put("admitted", rs.getInt("admitted_count"));
                     row.put("studentCount", rs.getInt("student_count"));
@@ -260,7 +274,7 @@ public class DatasetRepository {
     public Map<String, Object> findRunDetail(String runId) {
         List<Map<String, Object>> runs = jdbc.query(
                 "SELECT run_id, created_at, year, control_line_L, first_tier_G1, tier_gap_delta, "
-                        + "data_version, max_batch, student_count, admitted_count, effective_total, "
+                        + "data_version, edited_by, max_batch, student_count, admitted_count, effective_total, "
                         + "admitted_total, violations, status FROM simulation_run WHERE run_id = ?",
                 (rs, i) -> {
                     Map<String, Object> row = new LinkedHashMap<>();
@@ -273,6 +287,7 @@ public class DatasetRepository {
                             "G1", rs.getInt("first_tier_G1"),
                             "delta", rs.getInt("tier_gap_delta")));
                     row.put("dataVersion", rs.getString("data_version"));
+                    row.put("editedBy", rs.getString("edited_by"));
                     row.put("maxBatch", rs.getInt("max_batch"));
                     row.put("studentCount", rs.getInt("student_count"));
                     row.put("admittedCount", rs.getInt("admitted_count"));

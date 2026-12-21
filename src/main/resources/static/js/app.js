@@ -1119,10 +1119,11 @@
         box.innerHTML = '<div class="empty-hint">暂无运行记录。完整运行一次投档后会在此显示。</div>';
         return;
       }
-      box.innerHTML = '<table><thead><tr><th>运行编号</th><th>时间</th><th class="num">年度</th><th>参数</th><th>数据版本</th><th class="num">批次</th><th class="num">录取/考生</th><th class="num">完成率</th><th>违规</th><th>操作</th></tr></thead><tbody>' +
+      box.innerHTML = '<table><thead><tr><th>运行编号</th><th>时间</th><th class="num">年度</th><th>参数</th><th>数据版本</th><th>编辑人</th><th class="num">批次</th><th class="num">录取/考生</th><th class="num">完成率</th><th>违规</th><th>操作</th></tr></thead><tbody>' +
         runs.map(function (r) {
           return '<tr><td>' + esc(r.runId) + '</td><td>' + esc(new Date(r.createdAt).toLocaleString()) + '</td><td class="num">' + r.year +
             '</td><td>L=' + r.params.L + '，G₁=' + r.params.G1 + '，Δ=' + r.params.delta + '</td><td>' + esc(r.dataVersion) +
+            '</td><td>' + esc(r.editedBy || '—') +
             '</td><td class="num">' + (r.maxBatch >= 4 ? '完整' : '1–' + r.maxBatch) +
             '</td><td class="num">' + r.admitted + ' / ' + r.studentCount + '</td><td class="num">' + pct(r.completionRate) +
             '</td><td>' + (r.violations ? '<span class="badge err">' + r.violations + '</span>' : '<span class="badge ok">0</span>') +
@@ -1170,7 +1171,8 @@
 
       box.innerHTML = '<div class="page-head" style="margin-bottom:10px"><div><h1>运行 ' + esc(r.runId) + '</h1>' +
         '<p class="lead">' + esc(new Date(r.createdAt).toLocaleString()) + ' · L=' + r.params.L + '，G₁=' + r.params.G1 +
-        '，Δ=' + r.params.delta + ' · 数据版本 ' + esc(r.dataVersion) + ' · 录取 ' + r.admittedCount + ' / ' + r.studentCount +
+        '，Δ=' + r.params.delta + ' · 数据版本 ' + esc(r.dataVersion) + ' · 编辑人 ' + esc(r.editedBy || '—') +
+        ' · 录取 ' + r.admittedCount + ' / ' + r.studentCount +
         ' · 违规 ' + r.violations + '</p></div><button class="btn ghost" id="btnCloseRunDetail">收起</button></div>' +
         '<h4 style="margin:6px 0 8px;font-size:13px">录取名单（' + admissions.length + '）</h4>' +
         '<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th class="num">顺序</th><th>考生</th><th class="num">分数</th><th class="num">同分</th><th class="num">批次</th><th class="num">志愿</th><th>学校</th><th>计划</th><th>类别</th></tr></thead><tbody>' +

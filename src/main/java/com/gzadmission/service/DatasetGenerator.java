@@ -252,10 +252,10 @@ public class DatasetGenerator {
         }
 
         Dataset base = new Dataset(new Dataset.Meta(year, seed, "generated",
-                Instant.now().toString(), null),
+                Instant.now().toString(), null, null),
                 juniors, seniors, students, plans, qualifications, renumbered);
         String version = DatasetVersion.of(base);
-        return new Dataset(new Dataset.Meta(year, seed, "generated", base.meta().createdAt(), version),
+        return new Dataset(new Dataset.Meta(year, seed, "generated", base.meta().createdAt(), version, null),
                 juniors, seniors, students, plans, qualifications, renumbered);
     }
 

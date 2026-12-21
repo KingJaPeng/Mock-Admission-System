@@ -25,11 +25,12 @@ public record Dataset(
     }
 
     public static Dataset empty(int year) {
-        return new Dataset(new Meta(year, null, "empty", null, null),
+        return new Dataset(new Meta(year, null, "empty", null, null, null),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
-    public record Meta(Integer year, Long seed, String source, String createdAt, String version) {
+    public record Meta(Integer year, Long seed, String source, String createdAt, String version,
+                       String editedBy) {
     }
 
     /** 初中与高中统一建模；高中才有 type / batch / 自招与名额标记 / 总计划。 */

@@ -57,7 +57,7 @@ class ExcelDataServiceTest {
         List<Dataset.Preference> preferences = List.of(
                 new Dataset.Preference("PF001", 2026, "S001", 1, 1, "P001"),
                 new Dataset.Preference("PF002", 2026, "S002", 2, 1, "P002"));
-        return new Dataset(new Dataset.Meta(2026, 20261117L, "test", "2026-12-21 10:00:00", "abc12345"),
+        return new Dataset(new Dataset.Meta(2026, 20261117L, "test", "2026-12-21 10:00:00", "abc12345", null),
                 List.of(junior), List.of(senior), students, plans, qualifications, preferences);
     }
 }

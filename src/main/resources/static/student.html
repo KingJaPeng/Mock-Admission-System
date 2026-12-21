@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>学生志愿填报 · 简化广州中考公办高中录取模拟系统</title>
+<link rel="stylesheet" href="css/portal.css">
+<link rel="stylesheet" href="css/student.css">
+</head>
+<body class="student-page">
+<header class="student-topbar">
+  <div class="student-brand">
+    <span class="seal">录</span>
+    <span>学生志愿填报与查询</span>
+  </div>
+  <div class="student-identity" id="studentIdentity">正在加载…</div>
+  <button class="ghost-btn" id="btnLogout" type="button">退出登录</button>
+</header>
+
+<main class="student-main">
+  <div class="student-tabs" role="tablist">
+    <button class="student-tab active" id="tabReport" data-view="report" type="button">填报志愿</button>
+    <button class="student-tab" id="tabQuery" data-view="query" type="button">查询志愿</button>
+  </div>
+
+  <!-- 填报志愿 -->
+  <section class="student-view" id="viewReport">
+    <div class="score-banner">
+      <div>
+        <h2>我的投档分</h2>
+        <p id="scoreCaption">先点击“查看分数”，系统会到数据库查询你的分数；若没有则随机生成。</p>
+      </div>
+      <div class="score-box">
+        <div class="score-value" id="scoreValue">--<small>尚未查看</small></div>
+        <button class="primary-btn" id="btnCheckScore" type="button">查看分数</button>
+      </div>
+    </div>
+    <p class="score-hint">分数生成后会写入数据库，之后每次进入都以该分数为准；同分序号用于同分排序。</p>
+
+    <form class="preference-form" id="prefForm" autocomplete="off">
+      <div class="batch-grid" id="batchGrid">
+        <p class="empty-hint">正在加载招生计划…</p>
+      </div>
+      <div class="form-actions">
+        <button class="primary-btn" id="btnSavePref" type="submit">保存志愿</button>
+        <span class="save-message" id="saveMessage"></span>
+      </div>
+    </form>
+  </section>
+
+  <!-- 查询志愿 -->
+  <section class="student-view" id="viewQuery" hidden>
+    <div class="query-grid">
+      <div class="query-card">
+        <div class="query-head">
+          <h2>录取结果</h2>
+          <button class="ghost-btn" id="btnRefreshResult" type="button">刷新</button>
+        </div>
+        <div id="resultBox">
+          <p class="empty-hint">正在查询最近一次投档结果…</p>
+        </div>
+      </div>
+
+      <div class="query-card">
+        <div class="query-head">
+          <h2>我已填报的志愿</h2>
+          <button class="ghost-btn" id="btnRefreshPref" type="button">刷新</button>
+        </div>
+        <div id="prefBox">
+          <p class="empty-hint">正在加载志愿…</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="js/student.js"></script>
+</body>
+</html>

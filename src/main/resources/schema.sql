@@ -39,6 +39,21 @@ CREATE TABLE IF NOT EXISTS student (
     CONSTRAINT ck_student_tie CHECK (tie_break_no >= 1)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '考生';
 
+-- ---------- 2b. 学生端账号 ----------
+CREATE TABLE IF NOT EXISTS student_account (
+    account_id      BIGINT       NOT NULL AUTO_INCREMENT,
+    student_no      VARCHAR(32)  NOT NULL COMMENT '学生填写的学号，校内唯一',
+    student_id      VARCHAR(32)  NOT NULL COMMENT '系统内部考生编号，用于关联投档数据',
+    junior_school_id VARCHAR(32) NOT NULL COMMENT '所属初中',
+    student_name    VARCHAR(50)  NOT NULL COMMENT '学生姓名',
+    password_hash   VARCHAR(255) NOT NULL COMMENT 'PBKDF2 密码哈希',
+    created_at      VARCHAR(32)  NOT NULL,
+    PRIMARY KEY (account_id),
+    UNIQUE KEY uk_student_account_school_no (junior_school_id, student_no),
+    UNIQUE KEY uk_student_account_student (student_id),
+    KEY idx_student_account_login (junior_school_id, student_name)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '学生端注册账号';
+
 -- ---------- 3. 招生计划 ----------
 CREATE TABLE IF NOT EXISTS admission_plan (
     plan_id          VARCHAR(32) NOT NULL COMMENT '计划编号',

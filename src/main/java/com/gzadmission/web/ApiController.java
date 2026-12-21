@@ -6,6 +6,7 @@ import com.gzadmission.repo.DatasetRepository;
 import com.gzadmission.service.DatasetGenerator;
 import com.gzadmission.service.EditAuthService;
 import com.gzadmission.service.ExcelDataService;
+import com.gzadmission.service.RunExportService;
 import com.gzadmission.service.RunService;
 import com.gzadmission.service.SelfTestService;
 import com.gzadmission.service.ValidationService;
@@ -47,11 +48,13 @@ public class ApiController {
     private final JdbcTemplate jdbc;
     private final EditAuthService editAuthService;
     private final ExcelDataService excelDataService;
+    private final RunExportService runExportService;
 
     public ApiController(DatasetRepository repository, ValidationService validationService,
                          RunService runService, SelfTestService selfTestService,
                          DatasetGenerator generator, JdbcTemplate jdbc,
-                         EditAuthService editAuthService, ExcelDataService excelDataService) {
+                         EditAuthService editAuthService, ExcelDataService excelDataService,
+                         RunExportService runExportService) {
         this.repository = repository;
         this.validationService = validationService;
         this.runService = runService;
@@ -60,6 +63,7 @@ public class ApiController {
         this.jdbc = jdbc;
         this.editAuthService = editAuthService;
         this.excelDataService = excelDataService;
+        this.runExportService = runExportService;
     }
 
     /** 编辑授权：姓名 + 当前数据库密码，返回 30 分钟有效的短期令牌。 */
@@ -204,6 +208,26 @@ public class ApiController {
             throw ApiException.badRequest("运行尚未完成，当前状态：" + status.get("status"));
         }
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(json);
+    }
+
+    /** 导出分计划统计 Excel，数据取自该次运行的完整结果快照。 */
+    @GetMapping("/runs/{runId}/export/plan-stats.xlsx")
+    public ResponseEntity<byte[]> exportPlanStats(@PathVariable String runId) {
+        return xlsx("plan-stats-" + runId + ".xlsx", runExportService.planStats(runId));
+    }
+
+    /** 导出录取明细 Excel，数据取自该次运行的完整结果快照。 */
+    @GetMapping("/runs/{runId}/export/admissions.xlsx")
+    public ResponseEntity<byte[]> exportAdmissions(@PathVariable String runId) {
+        return xlsx("admissions-" + runId + ".xlsx", runExportService.admissions(runId));
+    }
+
+    private static ResponseEntity<byte[]> xlsx(String filename, byte[] body) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .contentType(XLSX)
+                .body(body);
     }
 
     @GetMapping("/tests")

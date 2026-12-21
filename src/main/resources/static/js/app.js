@@ -903,34 +903,30 @@
     }).join('');
     planStats.innerHTML = '<table><thead><tr><th>计划</th><th>高中</th><th class="num">批次</th><th>类别</th><th>生源初中</th><th class="num">初始</th><th class="num">转入</th><th class="num">有效</th><th class="num">录取</th><th class="num">余额</th><th class="num">最低分</th><th>末位考生（分/志愿）</th></tr></thead><tbody>' +
       planRows + '</tbody></table>' +
-      (r.planStats.length > planLimit ? '<p class="hint">页面仅显示前 ' + planLimit + ' 条计划，共 ' + r.planStats.length + ' 条；完整数据可导出 CSV。</p>' : '');
+      (r.planStats.length > planLimit ? '<p class="hint">页面仅显示前 ' + planLimit + ' 条计划，共 ' + r.planStats.length + ' 条；完整数据可导出 Excel。</p>' : '');
   }
 
-  function exportStatsCsv() {
-    var r = App.result;
-    if (!r) { toast('请先运行投档', 'err'); return; }
-    var lines = ['计划编号,高中,批次,类别,生源初中,初始名额,转入,转出,有效名额,录取人数,余额,最低录取分,末位考生,末位分数,末位志愿序号,末位同分序号'];
-    r.planStats.forEach(function (ps) {
-      lines.push([ps.planId, ps.schoolName, ps.batch, ps.category, ps.quotaJuniorName || '', ps.initial, ps.transferredIn,
-        ps.transferredOut, ps.effective, ps.admitted, ps.remaining, ps.minScore === null ? '无' : ps.minScore,
-        ps.lastAdmitted ? ps.lastAdmitted.studentId : '无', ps.lastAdmitted ? ps.lastAdmitted.score : '无',
-        ps.lastAdmitted ? ps.lastAdmitted.prefOrder : '无', ps.lastAdmitted ? ps.lastAdmitted.tieNo : '无'].join(','));
-    });
-    download('plan-stats-' + r.runId + '.csv', '\ufeff' + lines.join('\n'), 'text/csv;charset=utf-8');
-    toast('统计 CSV 已导出', 'ok');
+  function downloadFile(url) {
+    var a = document.createElement('a');
+    a.href = url;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   }
 
-  function exportAdmissionsCsv() {
+  function exportStatsExcel() {
     var r = App.result;
     if (!r) { toast('请先运行投档', 'err'); return; }
-    var ds = currentDataset();
-    var lines = ['投档顺序,考生编号,姓名,初中,总分,同分序号,批次,计划,高中,志愿序号'];
-    r.admissions.forEach(function (a) {
-      lines.push([a.order, a.studentId, a.studentName, schoolName(ds, a.juniorId), a.score, a.tieNo,
-        a.batch, a.planId, a.schoolName, a.prefOrder].join(','));
-    });
-    download('admissions-' + r.runId + '.csv', '\ufeff' + lines.join('\n'), 'text/csv;charset=utf-8');
-    toast('录取明细 CSV 已导出', 'ok');
+    downloadFile('/api/runs/' + encodeURIComponent(r.runId) + '/export/plan-stats.xlsx');
+    toast('统计 Excel 正在下载', 'ok');
+  }
+
+  function exportAdmissionsExcel() {
+    var r = App.result;
+    if (!r) { toast('请先运行投档', 'err'); return; }
+    downloadFile('/api/runs/' + encodeURIComponent(r.runId) + '/export/admissions.xlsx');
+    toast('录取明细 Excel 正在下载', 'ok');
   }
 
   // ---------------- 滑档案例 ----------------
@@ -1487,8 +1483,8 @@
         }
       }
     });
-    $('btnExportStats').addEventListener('click', exportStatsCsv);
-    $('btnExportAdmissions').addEventListener('click', exportAdmissionsCsv);
+    $('btnExportStats').addEventListener('click', exportStatsExcel);
+    $('btnExportAdmissions').addEventListener('click', exportAdmissionsExcel);
 
     $('btnCaseOne').addEventListener('click', runCaseOne);
     $('btnCaseTwo').addEventListener('click', runCaseTwo);

@@ -5,6 +5,7 @@ import com.gzadmission.repo.DatasetRepository;
 import com.gzadmission.service.DatasetGenerator;
 import com.gzadmission.service.EditAuthService;
 import com.gzadmission.service.ExcelDataService;
+import com.gzadmission.service.RunExportService;
 import com.gzadmission.service.RunService;
 import com.gzadmission.service.SelfTestService;
 import com.gzadmission.service.ValidationService;
@@ -50,7 +51,8 @@ class ApiControllerAuthTest {
                 mock(DatasetGenerator.class),
                 mock(JdbcTemplate.class),
                 editAuthService,
-                new ExcelDataService());
+                new ExcelDataService(),
+                mock(RunExportService.class));
         mvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new ApiExceptionHandler())
                 .build();

@@ -289,6 +289,33 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 /* ---------- 表格 ---------- */
 .table-wrap { overflow: auto; max-height: 560px; border-radius: 10px; }
 
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 2px 2px;
+}
+
+.pager-info { color: var(--muted); font-size: 12px; }
+
+.pager-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pager-controls select {
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+}
+
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 
 thead th {

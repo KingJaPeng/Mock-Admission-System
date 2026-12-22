@@ -57,10 +57,9 @@
   async function loadSchools() {
     try {
       const schools = await api('/api/portal/schools');
-      fillSchools([$('loginSchool'), $('regSchool')], schools);
+      fillSchools([$('regSchool')], schools);
     } catch (error) {
-      fillSchools([$('loginSchool'), $('regSchool')], []);
-      setError($('loginError'), '初中列表加载失败：' + error.message);
+      fillSchools([$('regSchool')], []);
       setError($('regError'), '初中列表加载失败：' + error.message);
     }
   }
@@ -78,8 +77,7 @@
       const result = await api('/api/student/login', {
         method: 'POST',
         body: JSON.stringify({
-          juniorSchoolId: $('loginSchool').value,
-          name: $('loginName').value.trim(),
+          studentNo: $('loginStudentNo').value.trim(),
           password: $('loginPassword').value
         })
       });
@@ -110,8 +108,7 @@
         })
       });
       $('regOk').textContent = result.message || '注册成功，请登录';
-      $('loginSchool').value = $('regSchool').value;
-      $('loginName').value = $('regName').value.trim();
+      $('loginStudentNo').value = $('regStudentNo').value.trim();
       $('loginPassword').value = '';
       setTimeout(() => showRegister(false), 500);
     } catch (error) {
@@ -142,7 +139,7 @@
     }
   });
 
-  ['loginName', 'loginPassword'].forEach((id) => {
+  ['loginStudentNo', 'loginPassword'].forEach((id) => {
     $(id).addEventListener('keydown', (event) => {
       if (event.key === 'Enter') {
         $('btnStudentLogin').click();

@@ -43,7 +43,7 @@ public class StudentPortalService {
     public record RegisterRequest(String studentNo, String name, String password, String juniorSchoolId) {
     }
 
-    public record LoginRequest(String juniorSchoolId, String name, String password) {
+    public record LoginRequest(String studentNo, String password) {
     }
 
     public record PreferenceInput(Integer batch, Integer order, String planId) {
@@ -99,11 +99,11 @@ public class StudentPortalService {
         if (schoolName == null) {
             throw ApiException.badRequest("所属初中不存在，请重新选择");
         }
-        Integer duplicate = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM student_account WHERE junior_school_id = ? AND student_no = ?",
-                Integer.class, schoolId, studentNo);
-        if (duplicate != null && duplicate > 0) {
-            throw ApiException.badRequest("该初中已存在学号 " + studentNo + "，请更换学号后重新注册");
+        if (studentNoExists(studentNo)) {
+            throw ApiException.badRequest("学号 " + studentNo + " 已被注册，请直接登录或更换学号");
+        }
+        if (nameExists(schoolId, name)) {
+            throw ApiException.badRequest("该初中已存在同名账号「" + name + "」，请核对姓名或联系管理员");
         }
 
         String passwordHash = passwordService.hash(password);
@@ -116,8 +116,11 @@ public class StudentPortalService {
                         studentNo, candidate, schoolId, name, passwordHash, LocalDateTime.now().toString());
                 studentId = candidate;
             } catch (DuplicateKeyException ex) {
-                if (studentNoExists(schoolId, studentNo)) {
-                    throw ApiException.badRequest("该初中已存在学号 " + studentNo + "，请更换学号后重新注册");
+                if (studentNoExists(studentNo)) {
+                    throw ApiException.badRequest("学号 " + studentNo + " 已被注册，请直接登录或更换学号");
+                }
+                if (nameExists(schoolId, name)) {
+                    throw ApiException.badRequest("该初中已存在同名账号「" + name + "」，请核对姓名或联系管理员");
                 }
                 // 并发生成内部编号时可能撞号，重新取号后再试
             }
@@ -149,10 +152,17 @@ public class StudentPortalService {
         return String.format("S%05d", next);
     }
 
-    private boolean studentNoExists(String schoolId, String studentNo) {
+    private boolean studentNoExists(String studentNo) {
         Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM student_account WHERE junior_school_id = ? AND student_no = ?",
-                Integer.class, schoolId, studentNo);
+                "SELECT COUNT(*) FROM student_account WHERE student_no = ?",
+                Integer.class, studentNo);
+        return count != null && count > 0;
+    }
+
+    private boolean nameExists(String schoolId, String name) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM student_account WHERE junior_school_id = ? AND student_name = ?",
+                Integer.class, schoolId, name);
         return count != null && count > 0;
     }
 
@@ -160,21 +170,15 @@ public class StudentPortalService {
         if (request == null) {
             throw ApiException.badRequest("登录信息不能为空");
         }
-        String schoolId = request.juniorSchoolId() == null ? "" : request.juniorSchoolId().trim();
-        String name = PasswordService.normalizeName(request.name());
+        String studentNo = PasswordService.normalizeStudentNo(request.studentNo());
         String password = request.password() == null ? "" : request.password();
-        if (schoolId.isEmpty() || name.isEmpty() || password.isEmpty()) {
-            throw ApiException.badRequest("请选择学校并填写姓名和密码");
-        }
-        String schoolName = juniorSchoolName(schoolId);
-        if (schoolName == null) {
-            throw ApiException.badRequest("所属初中不存在");
+        if (studentNo.isEmpty() || password.isEmpty()) {
+            throw ApiException.badRequest("请填写学号和密码");
         }
 
         List<Map<String, Object>> accounts = jdbc.query(
                 "SELECT student_id, student_no, student_name, junior_school_id, password_hash "
-                        + "FROM student_account WHERE junior_school_id = ? AND student_name = ? "
-                        + "ORDER BY account_id",
+                        + "FROM student_account WHERE student_no = ? ORDER BY account_id",
                 (rs, i) -> {
                     Map<String, Object> row = new HashMap<>();
                     row.put("studentId", rs.getString("student_id"));
@@ -183,18 +187,23 @@ public class StudentPortalService {
                     row.put("juniorSchoolId", rs.getString("junior_school_id"));
                     row.put("passwordHash", rs.getString("password_hash"));
                     return row;
-                }, schoolId, name);
+                }, studentNo);
 
         List<Map<String, Object>> matched = accounts.stream()
                 .filter(row -> passwordService.matches(password, (String) row.get("passwordHash")))
                 .toList();
         if (matched.isEmpty()) {
-            throw ApiException.unauthorized("学校、姓名或密码不正确");
+            throw ApiException.unauthorized("学号或密码不正确");
         }
         if (matched.size() > 1) {
-            throw ApiException.badRequest("该初中存在同名且同密码的账号，请联系管理员处理");
+            throw ApiException.badRequest("该学号存在多个账号，请联系管理员处理");
         }
         Map<String, Object> account = matched.get(0);
+        String schoolId = (String) account.get("juniorSchoolId");
+        String schoolName = juniorSchoolName(schoolId);
+        if (schoolName == null) {
+            throw ApiException.badRequest("账号所属初中不存在，请联系管理员处理");
+        }
         String token = UUID.randomUUID().toString();
         Session session = new Session(token, (String) account.get("studentId"),
                 (String) account.get("studentNo"), (String) account.get("studentName"),
